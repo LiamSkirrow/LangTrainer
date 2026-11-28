@@ -12,14 +12,14 @@ Note: this is not a spaced repetition program, as soon as anything tries to do s
 
 ### Supported Languages and Features (work in-progress)
     
-| Spanish | Russian | German |
-| --- | --- | --- |
-| Verb conjugations | Verb conjugations | Verb conjugations |
-| | Noun declensions | Noun declensions (singular and plural) |
-| | Prepositions with required cases | Prepositions with required cases |
-| | | Personal and possessive pronoun declensions |
-| | | Adjective endings (weak, mixed, and strong) |
-| | | Sentence Construction (grammar checklist placeholder) |
+| Spanish | Russian | German | Polish |
+| --- | --- | --- | --- |
+| Verb conjugations | Verb conjugations | Verb conjugations | Verb conjugations |
+| | Noun declensions | Noun declensions (singular and plural) | Noun declensions (singular) |
+| | Prepositions with required cases | Prepositions with article, adjective, and noun | |
+| | | Personal and possessive pronoun declensions | |
+| | | Adjective endings (weak, mixed, and strong) | |
+| | | Sentence Construction (grammar checklist placeholder) | |
 
 ### Development Notes
 - Currently, I'm supporting specific languages that are encoded in the `spec.yaml` and `language.yaml` configs, however my aim is to make it completely agnostic as to which language the user is studying, to the extent that a wizard can allow for the creation of new languages, with the YAML configs being updated by the app, not the user. Currently, the `spec.yaml` file has to be modified directly.

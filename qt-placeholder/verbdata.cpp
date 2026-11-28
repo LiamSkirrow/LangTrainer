@@ -173,6 +173,11 @@ QString tenseName(const QString &language, const QString &tense)
         if (tense == QLatin1String("past")) return QStringLiteral("Past");
         if (tense == QLatin1String("future")) return QStringLiteral("Future (imperfective)");
     }
+    if (language == QLatin1String("Polish")) {
+        if (tense == QLatin1String("present")) return QStringLiteral("Present (teraźniejszy)");
+        if (tense == QLatin1String("past")) return QStringLiteral("Past (przeszły)");
+        if (tense == QLatin1String("future")) return QStringLiteral("Future (przyszły)");
+    }
     if (tense == QLatin1String("present")) return QStringLiteral("Present");
     if (tense == QLatin1String("present_cont")) return QStringLiteral("Present progressive");
     if (tense == QLatin1String("simple_past")) return QStringLiteral("Preterite");
@@ -214,6 +219,28 @@ QString subjectName(const QString &language, const QString &subject)
         if (subject == QLatin1String("1ppl")) return QStringLiteral("мы");
         if (subject == QLatin1String("2ppl")) return QStringLiteral("вы");
         if (subject == QLatin1String("3ppl")) return QStringLiteral("они");
+        return subject;
+    }
+    if (language == QLatin1String("Polish")) {
+        if (subject == QLatin1String("1psing")) return QStringLiteral("ja");
+        if (subject == QLatin1String("2psing")) return QStringLiteral("ty");
+        if (subject == QLatin1String("3psing")) return QStringLiteral("on / ona / ono");
+        if (subject == QLatin1String("1ppl")) return QStringLiteral("my");
+        if (subject == QLatin1String("2ppl")) return QStringLiteral("wy");
+        if (subject == QLatin1String("3ppl")) return QStringLiteral("oni / one");
+        if (subject == QLatin1String("1psing_m")) return QStringLiteral("ja (male speaker)");
+        if (subject == QLatin1String("1psing_f")) return QStringLiteral("ja (female speaker)");
+        if (subject == QLatin1String("2psing_m")) return QStringLiteral("ty (male listener)");
+        if (subject == QLatin1String("2psing_f")) return QStringLiteral("ty (female listener)");
+        if (subject == QLatin1String("3psing_m")) return QStringLiteral("on");
+        if (subject == QLatin1String("3psing_f")) return QStringLiteral("ona");
+        if (subject == QLatin1String("3psing_n")) return QStringLiteral("ono");
+        if (subject == QLatin1String("1ppl_mp")) return QStringLiteral("my (masculine-personal)");
+        if (subject == QLatin1String("1ppl_np")) return QStringLiteral("my (non-masculine-personal)");
+        if (subject == QLatin1String("2ppl_mp")) return QStringLiteral("wy (masculine-personal)");
+        if (subject == QLatin1String("2ppl_np")) return QStringLiteral("wy (non-masculine-personal)");
+        if (subject == QLatin1String("3ppl_mp")) return QStringLiteral("oni");
+        if (subject == QLatin1String("3ppl_np")) return QStringLiteral("one");
         return subject;
     }
     if (subject == QLatin1String("1psing")) return QStringLiteral("yo");

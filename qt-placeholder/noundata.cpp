@@ -136,8 +136,9 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
             loaded.cases = inlineList(content.mid(separator + 1));
     }
 
-    if (loaded.nouns.isEmpty() || loaded.cases.isEmpty() || loaded.prepositions.isEmpty()) {
-        error = QStringLiteral("The %1 noun, case, or preposition list is empty.").arg(language);
+    if (loaded.nouns.isEmpty() || loaded.cases.isEmpty() ||
+        (language != QLatin1String("Polish") && loaded.prepositions.isEmpty())) {
+        error = QStringLiteral("The %1 noun, case, or required preposition list is empty.").arg(language);
         return false;
     }
     QSet<QString> seen;

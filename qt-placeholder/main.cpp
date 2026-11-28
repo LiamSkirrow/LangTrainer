@@ -12,6 +12,8 @@
 #include "adjectiveformsdialog.h"
 #include "adjectivetargetsdialog.h"
 #include "adjectiveexercisedialog.h"
+#include "germanprepositionoptionsdialog.h"
+#include "germanprepositionexercisedialog.h"
 #include "sentenceconstructiondialog.h"
 
 #include <QApplication>
@@ -83,6 +85,7 @@ public:
         languagePicker->addItem("Spanish (Español)", QStringLiteral("Spanish"));
         languagePicker->addItem("Russian (Русский)", QStringLiteral("Russian"));
         languagePicker->addItem("German (Deutsch)", QStringLiteral("German"));
+        languagePicker->addItem("Polish (Polski)", QStringLiteral("Polish"));
         languagePicker->setMinimumWidth(220);
 
         // A dedicated popup view and palette keep the choices readable on dark themes.
@@ -107,21 +110,25 @@ public:
         auto *spanishGroup = createSpanishPracticeGroup();
         auto *russianGroup = createRussianPracticeGroup();
         auto *germanGroup = createGermanPracticeGroup();
+        auto *polishGroup = createPolishPracticeGroup();
         spanishGroup->hide();
         russianGroup->hide();
         germanGroup->hide();
+        polishGroup->hide();
         layout->addWidget(spanishGroup);
         layout->addWidget(russianGroup);
         layout->addWidget(germanGroup);
+        layout->addWidget(polishGroup);
         layout->addStretch();
         setCentralWidget(central);
 
         connect(languagePicker, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [languagePicker, spanishGroup, russianGroup, germanGroup, selectionHint](int) {
+                this, [languagePicker, spanishGroup, russianGroup, germanGroup, polishGroup, selectionHint](int) {
                     const QString language = languagePicker->currentData().toString();
                     spanishGroup->setVisible(language == QLatin1String("Spanish"));
                     russianGroup->setVisible(language == QLatin1String("Russian"));
                     germanGroup->setVisible(language == QLatin1String("German"));
+                    polishGroup->setVisible(language == QLatin1String("Polish"));
                     selectionHint->setText(language.isEmpty()
                         ? "Select a language to see its practice modes."
                         : QStringLiteral("%1 is selected. Choose a practice mode below.")
@@ -193,8 +200,8 @@ private:
             "Practise endings after articles and without an article.", "Choose adjectives...", true);
         connect(adjectiveButton, &QPushButton::clicked, this, [this] { startAdjectivePractice(); });
         auto *prepositionButton = addPracticeRow(grid, 4, "Prepositions",
-            "Choose the noun phrase required by each preposition.", "Choose nouns...", true);
-        connect(prepositionButton, &QPushButton::clicked, this, [this] { startPrepositionPractice(QStringLiteral("German")); });
+            "Decline the article, adjective, and noun after each preposition.", "Choose nouns...", true);
+        connect(prepositionButton, &QPushButton::clicked, this, [this] { startGermanPrepositionPractice(); });
         auto *sentenceButton = addPracticeRow(grid, 5, "Sentence Construction",
             "Choose grammar points for future English-to-German translation cards.",
             "Choose grammar...", true);
@@ -204,6 +211,23 @@ private:
         });
         addPracticeRow(grid, 6, "Listening and speaking",
             "Respond to spoken prompts.", "Practise", false);
+        return group;
+    }
+
+    QGroupBox *createPolishPracticeGroup()
+    {
+        auto *group = new QGroupBox("Polish practice modes");
+        auto *grid = new QGridLayout(group);
+        grid->setHorizontalSpacing(18);
+        grid->setVerticalSpacing(13);
+        grid->setColumnStretch(1, 1);
+
+        auto *verbButton = addPracticeRow(grid, 0, "Verb conjugation",
+            "Practise common verbs in present, past, and future forms.", "Choose verbs...", true);
+        connect(verbButton, &QPushButton::clicked, this, [this] { startVerbPractice(QStringLiteral("Polish")); });
+        auto *nounButton = addPracticeRow(grid, 1, "Noun declension",
+            "Practise singular noun forms across all seven Polish cases.", "Choose nouns...", true);
+        connect(nounButton, &QPushButton::clicked, this, [this] { startNounPractice(QStringLiteral("Polish")); });
         return group;
     }
 
@@ -454,6 +478,68 @@ private:
                                     NounExerciseDialog::Mode::Prepositions, this);
         exercise.exec();
     }
+
+    void startGermanPrepositionPractice()
+    {
+        AdjectiveCatalog catalog;
+        QString error;
+        if (!loadGermanAdjectiveCatalog(catalog, error)) {
+            QMessageBox::critical(this, "Vocabulary error", error);
+            return;
+        }
+
+        QStringList selectedNouns;
+        if (!chooseNouns(catalog.nouns, QStringLiteral("prepositions"),
+                         QStringLiteral("Next: prepositions"), selectedNouns))
+            return;
+
+        SelectionDialogConfig prepConfig;
+        prepConfig.title = "Choose German prepositions";
+        prepConfig.instruction =
+            "Choose prepositions. Location and destination entries have different cases; "
+            "the required case is revealed after each answer.";
+        prepConfig.searchPlaceholder = "Search prepositions or meanings...";
+        prepConfig.itemName = "prepositions";
+        prepConfig.settingsKey = "German/prepositions/selectedPrepositions";
+        prepConfig.continueLabel = "Next: adjectives";
+        for (const QString &preposition : catalog.nouns.prepositions)
+            prepConfig.options.append({preposition, QStringLiteral("%1 — %2")
+                                           .arg(catalog.nouns.prepositionSpelling.value(preposition),
+                                                catalog.nouns.prepositionEnglish.value(preposition))});
+        SelectionDialog prepositions(prepConfig, this);
+        if (prepositions.exec() != QDialog::Accepted)
+            return;
+
+        SelectionDialogConfig adjectiveConfig;
+        adjectiveConfig.title = "Choose German adjectives for prepositions";
+        adjectiveConfig.instruction = "Check adjectives to combine with the selected nouns and prepositions.";
+        adjectiveConfig.searchPlaceholder = "Search adjectives or English meanings...";
+        adjectiveConfig.itemName = "adjectives";
+        adjectiveConfig.settingsKey = "German/prepositionPhrases/selectedAdjectives";
+        adjectiveConfig.continueLabel = "Next: article types";
+        adjectiveConfig.detailsLabel = "View forms...";
+        adjectiveConfig.showDetails = [&catalog](const QString &adjective, QWidget *parent) {
+            AdjectiveFormsDialog forms(catalog, adjective, parent);
+            forms.exec();
+        };
+        QStringList sortedAdjectives = catalog.adjectives;
+        sortedAdjectives.sort(Qt::CaseInsensitive);
+        for (const QString &adjective : sortedAdjectives)
+            adjectiveConfig.options.append({adjective, QStringLiteral("%1 — %2")
+                .arg(adjective, catalog.english.value(adjective))});
+        SelectionDialog adjectives(adjectiveConfig, this);
+        if (adjectives.exec() != QDialog::Accepted)
+            return;
+
+        GermanPrepositionOptionsDialog options(selectedNouns.size(),
+            adjectives.selectedValues().size(), prepositions.selectedValues().size(), this);
+        if (options.exec() != QDialog::Accepted)
+            return;
+
+        GermanPrepositionExerciseDialog exercise(catalog, selectedNouns,
+            prepositions.selectedValues(), adjectives.selectedValues(), options.options(), this);
+        exercise.exec();
+    }
 };
 
 } // namespace
@@ -466,7 +552,7 @@ int main(int argc, char *argv[])
 
     if (app.arguments().contains(QStringLiteral("--check-data"))) {
         for (const QString &language : {QStringLiteral("Spanish"), QStringLiteral("Russian"),
-                                        QStringLiteral("German")}) {
+                                        QStringLiteral("German"), QStringLiteral("Polish")}) {
             VerbCatalog catalog;
             QString error;
             if (!loadVerbCatalog(language, catalog, error)) {
@@ -480,16 +566,22 @@ int main(int argc, char *argv[])
                                      .arg(catalog.verbs.size()).arg(language)
                                      .arg(catalog.tenses.size()).arg(cardsPerVerb);
         }
-        for (const QString &language : {QStringLiteral("Russian"), QStringLiteral("German")}) {
+        for (const QString &language : {QStringLiteral("Russian"), QStringLiteral("German"),
+                                        QStringLiteral("Polish")}) {
             NounCatalog nouns;
             QString error;
             if (!loadNounCatalog(language, nouns, error)) {
                 qCritical().noquote() << error;
                 return 1;
             }
-            qInfo().noquote() << QStringLiteral("Loaded %1 %2 nouns, %3 cases, and %5 prepositions (number categories: %4).")
-                                     .arg(nouns.nouns.size()).arg(language).arg(nouns.cases.size())
-                                     .arg(nouns.numbers.size()).arg(nouns.prepositions.size());
+            if (language == QLatin1String("Polish")) {
+                qInfo().noquote() << QStringLiteral("Loaded %1 Polish nouns across %2 singular cases.")
+                                         .arg(nouns.nouns.size()).arg(nouns.cases.size());
+            } else {
+                qInfo().noquote() << QStringLiteral("Loaded %1 %2 nouns, %3 cases, and %5 prepositions (number categories: %4).")
+                                         .arg(nouns.nouns.size()).arg(language).arg(nouns.cases.size())
+                                         .arg(nouns.numbers.size()).arg(nouns.prepositions.size());
+            }
         }
         PronounCatalog pronouns;
         QString pronounError;

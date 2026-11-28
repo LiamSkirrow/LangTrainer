@@ -1,6 +1,7 @@
 #include "verbexercisedialog.h"
 #include "russiankeyboard.h"
 #include "germankeyboard.h"
+#include "polishkeyboard.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -73,6 +74,8 @@ VerbExerciseDialog::VerbExerciseDialog(const VerbCatalog &catalog,
         ? QStringLiteral("Type the Russian form in Cyrillic")
         : language_ == QLatin1String("German")
             ? QStringLiteral("Type the full German verb form")
+        : language_ == QLatin1String("Polish")
+            ? QStringLiteral("Type the Polish verb form (include diacritics)")
             : QStringLiteral("Type the Spanish form (include accents)"));
     layout->addWidget(answerEdit_);
 
@@ -80,6 +83,8 @@ VerbExerciseDialog::VerbExerciseDialog(const VerbCatalog &catalog,
         characterRow_ = createRussianKeyboard(answerEdit_, this);
     } else if (language_ == QLatin1String("German")) {
         characterRow_ = createGermanKeyboard(answerEdit_, this);
+    } else if (language_ == QLatin1String("Polish")) {
+        characterRow_ = createPolishKeyboard(answerEdit_, this);
     } else {
         characterRow_ = new QWidget;
         auto *characterLayout = new QHBoxLayout(characterRow_);

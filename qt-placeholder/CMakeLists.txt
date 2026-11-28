@@ -19,6 +19,8 @@ add_executable(LangTrainer
     russiankeyboard.h
     germankeyboard.cpp
     germankeyboard.h
+    polishkeyboard.cpp
+    polishkeyboard.h
     nounformsdialog.cpp
     nounformsdialog.h
     nounexercisedialog.cpp
@@ -37,6 +39,10 @@ add_executable(LangTrainer
     adjectivetargetsdialog.h
     adjectiveexercisedialog.cpp
     adjectiveexercisedialog.h
+    germanprepositionoptionsdialog.cpp
+    germanprepositionoptionsdialog.h
+    germanprepositionexercisedialog.cpp
+    germanprepositionexercisedialog.h
     sentenceconstructiondialog.cpp
     sentenceconstructiondialog.h
     selectiondialog.cpp

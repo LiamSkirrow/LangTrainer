@@ -1,6 +1,7 @@
 #include "nounexercisedialog.h"
 #include "russiankeyboard.h"
 #include "germankeyboard.h"
+#include "polishkeyboard.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -107,10 +108,14 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
     answerEdit_ = new QLineEdit;
     answerEdit_->setPlaceholderText(language_ == QLatin1String("German")
         ? QStringLiteral("Type the definite article and noun (include capitals)")
-        : QStringLiteral("Type the declined noun only (Cyrillic)"));
+        : language_ == QLatin1String("Polish")
+            ? QStringLiteral("Type the declined Polish noun (include diacritics)")
+            : QStringLiteral("Type the declined noun only (Cyrillic)"));
     layout->addWidget(answerEdit_);
     keyboard_ = language_ == QLatin1String("German")
                     ? createGermanKeyboard(answerEdit_, this)
+                : language_ == QLatin1String("Polish")
+                    ? createPolishKeyboard(answerEdit_, this)
                     : createRussianKeyboard(answerEdit_, this);
     layout->addWidget(keyboard_);
 
