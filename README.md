@@ -15,10 +15,10 @@ Note: this is not a spaced repetition program, as soon as anything tries to do s
 | Spanish | Russian | German | Polish |
 | --- | --- | --- | --- |
 | Verb conjugations | Verb conjugations | Verb conjugations | Verb conjugations |
-| | Noun declensions | Noun declensions (singular and plural) | Noun declensions (singular) |
-| | Prepositions with required cases | Prepositions with article, adjective, and noun | |
+| | Noun declensions | Noun declensions (singular and plural) | Noun declensions (singular and plural) |
+| | Preposition and declined noun phrases | Preposition, article, adjective, and noun phrases | Preposition, declined adjective, and noun phrases |
 | | | Personal and possessive pronoun declensions | |
-| | | Adjective endings (weak, mixed, and strong) | |
+| | | Adjective endings (weak, mixed, and strong) | Adjective declensions |
 | | | Sentence Construction (grammar checklist placeholder) | |
 
 ### Development Notes

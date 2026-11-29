@@ -14,6 +14,10 @@
 #include "adjectiveexercisedialog.h"
 #include "germanprepositionoptionsdialog.h"
 #include "germanprepositionexercisedialog.h"
+#include "polishadjectivedata.h"
+#include "polishadjectiveformsdialog.h"
+#include "polishoptionsdialog.h"
+#include "polishexercisedialog.h"
 #include "sentenceconstructiondialog.h"
 
 #include <QApplication>
@@ -24,6 +28,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
 #include <QMainWindow>
 #include <QMessageBox>
@@ -170,7 +175,7 @@ private:
             "Practise singular noun forms across Russian cases.", "Choose nouns...", true);
         connect(nounButton, &QPushButton::clicked, this, [this] { startNounPractice(QStringLiteral("Russian")); });
         auto *prepositionButton = addPracticeRow(grid, 2, "Prepositions",
-            "Choose the noun form required by a preposition.", "Choose nouns...", true);
+            "Type the preposition and noun in the required case.", "Choose nouns...", true);
         connect(prepositionButton, &QPushButton::clicked, this, [this] { startPrepositionPractice(QStringLiteral("Russian")); });
         addPracticeRow(grid, 3, "Sentence practice",
             "Use words and grammar together in context.", "Practise", false);
@@ -200,7 +205,7 @@ private:
             "Practise endings after articles and without an article.", "Choose adjectives...", true);
         connect(adjectiveButton, &QPushButton::clicked, this, [this] { startAdjectivePractice(); });
         auto *prepositionButton = addPracticeRow(grid, 4, "Prepositions",
-            "Decline the article, adjective, and noun after each preposition.", "Choose nouns...", true);
+            "Type the preposition and declined article, adjective, and noun.", "Choose nouns...", true);
         connect(prepositionButton, &QPushButton::clicked, this, [this] { startGermanPrepositionPractice(); });
         auto *sentenceButton = addPracticeRow(grid, 5, "Sentence Construction",
             "Choose grammar points for future English-to-German translation cards.",
@@ -226,9 +231,101 @@ private:
             "Practise common verbs in present, past, and future forms.", "Choose verbs...", true);
         connect(verbButton, &QPushButton::clicked, this, [this] { startVerbPractice(QStringLiteral("Polish")); });
         auto *nounButton = addPracticeRow(grid, 1, "Noun declension",
-            "Practise singular noun forms across all seven Polish cases.", "Choose nouns...", true);
+            "Practise singular and plural noun forms across all seven Polish cases.", "Choose nouns...", true);
         connect(nounButton, &QPushButton::clicked, this, [this] { startNounPractice(QStringLiteral("Polish")); });
+        auto *adjectiveButton = addPracticeRow(grid, 2, "Adjective declension",
+            "Decline adjectives by case, number, and noun type.", "Choose adjectives...", true);
+        connect(adjectiveButton, &QPushButton::clicked, this, [this] { startPolishAdjectivePractice(); });
+        auto *prepositionButton = addPracticeRow(grid, 3, "Preposition phrases",
+            "Type the preposition and declined adjective–noun phrase.", "Choose nouns...", true);
+        connect(prepositionButton, &QPushButton::clicked, this, [this] { startPolishPrepositionPractice(); });
         return group;
+    }
+
+    bool choosePolishAdjectives(const PolishAdjectiveCatalog &catalog,
+                               const QString &modeKey, QStringList &selected)
+    {
+        SelectionDialogConfig config;
+        config.title = "Choose Polish adjectives";
+        config.instruction = "Check adjectives to practise. Highlight one to view its forms.";
+        config.searchPlaceholder = "Search adjectives or English meanings...";
+        config.itemName = "adjectives";
+        config.settingsKey = QStringLiteral("Polish/%1/selectedAdjectives").arg(modeKey);
+        config.continueLabel = "Next: targets";
+        config.detailsLabel = "View forms...";
+        config.showDetails = [&catalog](const QString &adjective, QWidget *parent) {
+            PolishAdjectiveFormsDialog forms(catalog, adjective, parent);
+            forms.exec();
+        };
+        QStringList sorted = catalog.adjectives;
+        sorted.sort(Qt::CaseInsensitive);
+        for (const QString &adjective : sorted)
+            config.options.append({adjective, QStringLiteral("%1 — %2")
+                                       .arg(adjective, catalog.english.value(adjective))});
+        SelectionDialog adjectives(config, this);
+        if (adjectives.exec() != QDialog::Accepted) return false;
+        selected = adjectives.selectedValues();
+        return true;
+    }
+
+    void startPolishAdjectivePractice()
+    {
+        PolishAdjectiveCatalog catalog;
+        QString error;
+        if (!loadPolishAdjectiveCatalog(catalog, error)) {
+            QMessageBox::critical(this, "Vocabulary error", error);
+            return;
+        }
+        QStringList selectedAdjectives;
+        if (!choosePolishAdjectives(catalog, QStringLiteral("adjectiveDeclension"),
+                                    selectedAdjectives)) return;
+        PolishOptionsDialog options(false, this);
+        if (options.exec() != QDialog::Accepted) return;
+        PolishExerciseDialog exercise(catalog, PolishExerciseDialog::Mode::Adjectives,
+            selectedAdjectives, {}, {}, options.options(), this);
+        if (exercise.cardCount() == 0) {
+            QMessageBox::information(this, "No cards", "No adjective cards match these choices.");
+            return;
+        }
+        exercise.exec();
+    }
+
+    void startPolishPrepositionPractice()
+    {
+        PolishAdjectiveCatalog catalog;
+        QString error;
+        if (!loadPolishAdjectiveCatalog(catalog, error)) {
+            QMessageBox::critical(this, "Vocabulary error", error);
+            return;
+        }
+        QStringList selectedNouns;
+        if (!chooseNouns(catalog.nouns, QStringLiteral("prepositionPhrases"),
+                         QStringLiteral("Next: prepositions"), selectedNouns)) return;
+        SelectionDialogConfig config;
+        config.title = "Choose Polish prepositions";
+        config.instruction = "Choose meanings. The required case is revealed after each answer.";
+        config.searchPlaceholder = "Search prepositions or meanings...";
+        config.itemName = "prepositions";
+        config.settingsKey = "Polish/prepositionPhrases/selectedPrepositions";
+        config.continueLabel = "Next: adjectives";
+        for (const QString &key : catalog.nouns.prepositions)
+            config.options.append({key, QStringLiteral("%1 — %2")
+                .arg(catalog.nouns.prepositionSpelling.value(key),
+                     catalog.nouns.prepositionEnglish.value(key))});
+        SelectionDialog prepositions(config, this);
+        if (prepositions.exec() != QDialog::Accepted) return;
+        QStringList selectedAdjectives;
+        if (!choosePolishAdjectives(catalog, QStringLiteral("prepositionPhrases"),
+                                    selectedAdjectives)) return;
+        PolishOptionsDialog options(true, this);
+        if (options.exec() != QDialog::Accepted) return;
+        PolishExerciseDialog exercise(catalog, PolishExerciseDialog::Mode::PrepositionPhrases,
+            selectedAdjectives, selectedNouns, prepositions.selectedValues(), options.options(), this);
+        if (exercise.cardCount() == 0) {
+            QMessageBox::information(this, "No cards", "No preposition cards match these choices.");
+            return;
+        }
+        exercise.exec();
     }
 
     void startPronounPractice()
@@ -415,22 +512,24 @@ private:
             return;
 
         SelectionDialogConfig caseConfig;
-        caseConfig.title = language == QLatin1String("German")
-            ? QStringLiteral("Choose German cases and numbers")
+        caseConfig.title = catalog.numbers.size() > 1
+            ? QStringLiteral("Choose %1 cases and numbers").arg(language)
             : QStringLiteral("Choose %1 cases").arg(language);
-        caseConfig.instruction = language == QLatin1String("German")
+        caseConfig.instruction = catalog.numbers.size() > 1
             ? QStringLiteral("Choose the case and number combinations for this session.")
             : QStringLiteral("Choose the cases for this practice session.");
         caseConfig.searchPlaceholder = "Search cases...";
-        caseConfig.itemName = language == QLatin1String("German")
+        caseConfig.itemName = catalog.numbers.size() > 1
             ? QStringLiteral("case/number combinations") : QStringLiteral("cases");
-        caseConfig.settingsKey = language + QStringLiteral("/nounDeclension/selectedCases");
+        caseConfig.settingsKey = language == QLatin1String("Polish")
+            ? QStringLiteral("Polish/nounDeclension/selectedCaseNumbers")
+            : language + QStringLiteral("/nounDeclension/selectedCases");
         caseConfig.continueLabel = "Start practice";
         for (const QString &number : catalog.numbers) {
             for (const QString &caseKey : catalog.cases) {
-                const QString key = language == QLatin1String("German")
+                const QString key = catalog.numbers.size() > 1
                     ? number + QLatin1Char('-') + caseKey : caseKey;
-                const QString label = language == QLatin1String("German")
+                const QString label = catalog.numbers.size() > 1
                     ? QStringLiteral("%1 — %2").arg(number == QLatin1String("plural")
                           ? QStringLiteral("Plural") : QStringLiteral("Singular"), caseName(caseKey))
                     : caseName(caseKey);
@@ -574,14 +673,9 @@ int main(int argc, char *argv[])
                 qCritical().noquote() << error;
                 return 1;
             }
-            if (language == QLatin1String("Polish")) {
-                qInfo().noquote() << QStringLiteral("Loaded %1 Polish nouns across %2 singular cases.")
-                                         .arg(nouns.nouns.size()).arg(nouns.cases.size());
-            } else {
-                qInfo().noquote() << QStringLiteral("Loaded %1 %2 nouns, %3 cases, and %5 prepositions (number categories: %4).")
-                                         .arg(nouns.nouns.size()).arg(language).arg(nouns.cases.size())
-                                         .arg(nouns.numbers.size()).arg(nouns.prepositions.size());
-            }
+            qInfo().noquote() << QStringLiteral("Loaded %1 %2 nouns, %3 cases, and %5 prepositions (number categories: %4).")
+                                     .arg(nouns.nouns.size()).arg(language).arg(nouns.cases.size())
+                                     .arg(nouns.numbers.size()).arg(nouns.prepositions.size());
         }
         PronounCatalog pronouns;
         QString pronounError;
@@ -599,6 +693,118 @@ int main(int argc, char *argv[])
         }
         qInfo().noquote() << QStringLiteral("Loaded %1 German adjectives across 3 article patterns and 4 cases.")
                                  .arg(adjectives.adjectives.size());
+        const auto scoredCorrectly = [](QDialog &drill, const QString &response) {
+            auto *edit = drill.findChild<QLineEdit *>();
+            if (!edit) return false;
+            edit->setText(response);
+            for (auto *button : drill.findChildren<QPushButton *>())
+                if (button->text() == QLatin1String("Check answer")) {
+                    button->click();
+                    break;
+                }
+            for (auto *label : drill.findChildren<QLabel *>())
+                if (label->text().startsWith(QLatin1String("Correct: "))) {
+                    return label->text().startsWith(QLatin1String("Correct: 1 / 1 tried"));
+                }
+            return false;
+        };
+        GermanPrepositionOptions germanOptions;
+        germanOptions.articleTypes = {QStringLiteral("definite")};
+        germanOptions.numbers = {QStringLiteral("singular")};
+        germanOptions.sessionLimit = 1;
+        const auto germanAnswerCorrect = [&adjectives, &germanOptions, &scoredCorrectly](const QString &response) {
+            GermanPrepositionExerciseDialog drill(adjectives, {QStringLiteral("Hund")},
+                {QStringLiteral("mit")}, {QStringLiteral("klein")}, germanOptions);
+            return scoredCorrectly(drill, response);
+        };
+        if (germanAnswerCorrect(QStringLiteral("dem kleinen Hund")) ||
+            !germanAnswerCorrect(QStringLiteral("mit dem kleinen Hund"))) {
+            qCritical() << "German phrase grading did not require the preposition.";
+            return 1;
+        }
+        NounCatalog russianNouns;
+        QString russianNounError;
+        if (!loadRussianNounCatalog(russianNouns, russianNounError)) {
+            qCritical().noquote() << russianNounError;
+            return 1;
+        }
+        const auto russianAnswerCorrect = [&russianNouns, &scoredCorrectly](
+            const QString &noun, const QString &preposition, const QString &response) {
+            NounExerciseDialog drill(russianNouns, {noun}, {preposition},
+                                      NounExerciseDialog::Mode::Prepositions);
+            return scoredCorrectly(drill, response);
+        };
+        const bool nounOnlyAccepted = russianAnswerCorrect(QStringLiteral("стол"), QStringLiteral("с-with"),
+                                                             QStringLiteral("столом"));
+        const bool soAccepted = russianAnswerCorrect(QStringLiteral("стол"), QStringLiteral("с-with"),
+                                                     QStringLiteral("со столом"));
+        const bool sAccepted = russianAnswerCorrect(QStringLiteral("дом"), QStringLiteral("с-with"),
+                                                    QStringLiteral("с домом"));
+        const bool besideAccepted = russianAnswerCorrect(QStringLiteral("стол"), QStringLiteral("рядом-с"),
+                                                         QStringLiteral("рядом со столом"));
+        if (nounOnlyAccepted || !soAccepted || !sAccepted || !besideAccepted) {
+            qCritical() << "Russian phrase grading or с/со selection failed:"
+                        << nounOnlyAccepted << soAccepted << sAccepted << besideAccepted;
+            return 1;
+        }
+        PolishAdjectiveCatalog polishAdjectives;
+        QString polishAdjectiveError;
+        if (!loadPolishAdjectiveCatalog(polishAdjectives, polishAdjectiveError)) {
+            qCritical().noquote() << polishAdjectiveError;
+            return 1;
+        }
+        qInfo().noquote() << QStringLiteral("Loaded %1 Polish adjectives across 7 cases and 2 numbers.")
+                                 .arg(polishAdjectives.adjectives.size());
+        const auto polishForm = [&polishAdjectives](const char *noun, const char *caseKey,
+                                                    const char *number) {
+            return polishAdjectives.form(QStringLiteral("dobry"), QString::fromUtf8(noun),
+                                         QString::fromUtf8(caseKey), QString::fromUtf8(number));
+        };
+        if (polishForm("pies", "accusative", "singular") != QLatin1String("dobrego") ||
+            polishForm("dom", "accusative", "singular") != QLatin1String("dobry") ||
+            polishForm("człowiek", "nominative", "plural") != QLatin1String("dobrzy") ||
+            polishForm("kobieta", "nominative", "plural") != QLatin1String("dobre") ||
+            polishAdjectives.nouns.form(QStringLiteral("człowiek"), QStringLiteral("instrumental"),
+                                        QStringLiteral("plural")) != QStringLiteral("ludźmi") ||
+            polishAdjectives.nouns.prepositionCase.value(QStringLiteral("z_with")) != QLatin1String("instrumental") ||
+            polishAdjectives.nouns.prepositionCase.value(QStringLiteral("z_from")) != QLatin1String("genitive")) {
+            qCritical() << "Polish morphology or preposition examples did not match the expected forms:"
+                        << polishForm("pies", "accusative", "singular")
+                        << polishForm("dom", "accusative", "singular")
+                        << polishForm("człowiek", "nominative", "plural")
+                        << polishForm("kobieta", "nominative", "plural")
+                        << polishAdjectives.nouns.form(QStringLiteral("człowiek"), QStringLiteral("instrumental"),
+                                                       QStringLiteral("plural"))
+                        << polishAdjectives.nouns.prepositionCase.value(QStringLiteral("z_with"))
+                        << polishAdjectives.nouns.prepositionCase.value(QStringLiteral("z_from"));
+            return 1;
+        }
+        PolishExerciseOptions smokeOptions;
+        smokeOptions.cases = {QStringLiteral("accusative")};
+        smokeOptions.numbers = {QStringLiteral("singular")};
+        smokeOptions.nounClasses = {QStringLiteral("m_animate")};
+        PolishExerciseDialog adjectiveSmoke(polishAdjectives,
+            PolishExerciseDialog::Mode::Adjectives, {QStringLiteral("dobry")}, {}, {},
+            smokeOptions);
+        PolishExerciseDialog prepositionSmoke(polishAdjectives,
+            PolishExerciseDialog::Mode::PrepositionPhrases, {QStringLiteral("dobry")},
+            {QStringLiteral("pies")}, {QStringLiteral("z_with")}, smokeOptions);
+        if (adjectiveSmoke.cardCount() != 1 || prepositionSmoke.cardCount() != 1) {
+            qCritical() << "Polish exercise deck generation failed.";
+            return 1;
+        }
+        const auto answersCorrectly = [&polishAdjectives, &smokeOptions, &scoredCorrectly](const QString &response) {
+            PolishExerciseDialog drill(polishAdjectives,
+                PolishExerciseDialog::Mode::PrepositionPhrases,
+                {QStringLiteral("dobry")}, {QStringLiteral("pies")},
+                {QStringLiteral("z_with")}, smokeOptions);
+            return scoredCorrectly(drill, response);
+        };
+        if (answersCorrectly(QStringLiteral("dobrym psem")) ||
+            !answersCorrectly(QStringLiteral("z dobrym psem"))) {
+            qCritical() << "Polish phrase grading did not require the preposition.";
+            return 1;
+        }
         return 0;
     }
 

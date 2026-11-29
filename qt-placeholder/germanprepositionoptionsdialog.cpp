@@ -29,7 +29,7 @@ GermanPrepositionOptionsDialog::GermanPrepositionOptionsDialog(
     auto *layout = new QVBoxLayout(this);
     auto *instruction = new QLabel(
         "Choose article types and noun numbers. The preposition determines the case; "
-        "you will type the article, adjective, and noun.");
+        "you will type the preposition, article, adjective, and noun.");
     instruction->setWordWrap(true);
     layout->addWidget(instruction);
 
@@ -50,6 +50,7 @@ GermanPrepositionOptionsDialog::GermanPrepositionOptionsDialog(
     layout->addLayout(filters);
 
     auto *note = new QLabel(
+        "Write prepositions and articles as separate words (for example, in dem, not im). "
         "Indefinite ein/eine has no plural form. Some article-free singular combinations "
         "are morphology prompts rather than natural phrases.");
     note->setWordWrap(true);

@@ -11,6 +11,7 @@ struct NounCatalog {
     QStringList numbers;
     QHash<QString, QString> english;
     QHash<QString, QString> gender;
+    QHash<QString, QString> nounClass;
     QHash<QString, QHash<QString, QString>> forms;
     QStringList prepositions;
     QHash<QString, QString> prepositionSpelling;

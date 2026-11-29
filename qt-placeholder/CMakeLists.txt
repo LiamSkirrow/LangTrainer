@@ -39,6 +39,14 @@ add_executable(LangTrainer
     adjectivetargetsdialog.h
     adjectiveexercisedialog.cpp
     adjectiveexercisedialog.h
+    polishadjectivedata.cpp
+    polishadjectivedata.h
+    polishadjectiveformsdialog.cpp
+    polishadjectiveformsdialog.h
+    polishoptionsdialog.cpp
+    polishoptionsdialog.h
+    polishexercisedialog.cpp
+    polishexercisedialog.h
     germanprepositionoptionsdialog.cpp
     germanprepositionoptionsdialog.h
     germanprepositionexercisedialog.cpp

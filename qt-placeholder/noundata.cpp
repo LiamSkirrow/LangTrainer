@@ -65,7 +65,7 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
 
     NounCatalog loaded;
     loaded.language = language;
-    loaded.numbers = language == QLatin1String("German")
+    loaded.numbers = language == QLatin1String("German") || language == QLatin1String("Polish")
                          ? QStringList{QStringLiteral("singular"), QStringLiteral("plural")}
                          : QStringList{QStringLiteral("singular")};
     bool inLanguage = false;
@@ -105,11 +105,16 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
             loaded.english.insert(key, value);
         else if (field == QLatin1String("Nouns-gender"))
             loaded.gender.insert(key, value);
+        else if (field == QLatin1String("Nouns-class"))
+            loaded.nounClass.insert(key, value);
         else if (field.startsWith(QLatin1String("Nouns-singular-")) ||
                  field.startsWith(QLatin1String("Nouns-plural-")))
             loaded.forms[field.mid(6)].insert(key, value);
         else if (field == (language == QLatin1String("German")
-                              ? QLatin1String("Prepositions-de") : QLatin1String("Prepositions-ru")))
+                              ? QLatin1String("Prepositions-de")
+                              : language == QLatin1String("Polish")
+                                    ? QLatin1String("Prepositions-pl")
+                                    : QLatin1String("Prepositions-ru")))
             loaded.prepositionSpelling.insert(key, value);
         else if (field == QLatin1String("Prepositions-en"))
             loaded.prepositionEnglish.insert(key, value);
@@ -136,8 +141,7 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
             loaded.cases = inlineList(content.mid(separator + 1));
     }
 
-    if (loaded.nouns.isEmpty() || loaded.cases.isEmpty() ||
-        (language != QLatin1String("Polish") && loaded.prepositions.isEmpty())) {
+    if (loaded.nouns.isEmpty() || loaded.cases.isEmpty() || loaded.prepositions.isEmpty()) {
         error = QStringLiteral("The %1 noun, case, or required preposition list is empty.").arg(language);
         return false;
     }
@@ -151,6 +155,13 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
         if (loaded.english.value(noun).isEmpty() || loaded.gender.value(noun).isEmpty()) {
             error = QStringLiteral("Missing English meaning or gender for %1 noun %2.")
                         .arg(language, noun);
+            return false;
+        }
+        if (language == QLatin1String("Polish") &&
+            !QStringList{QStringLiteral("m_personal"), QStringLiteral("m_animate"),
+                         QStringLiteral("m_inanimate"), QStringLiteral("f"),
+                         QStringLiteral("n")}.contains(loaded.nounClass.value(noun))) {
+            error = QStringLiteral("Missing or invalid Polish noun class for %1.").arg(noun);
             return false;
         }
         for (const QString &number : loaded.numbers) {

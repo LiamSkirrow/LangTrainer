@@ -89,18 +89,20 @@ GermanPrepositionExerciseDialog::GermanPrepositionExerciseDialog(
                     const QString bareNoun = declined.section(QLatin1Char(' '), 1);
                     const QString determiner = adjectiveDeterminer(pattern, caseKey, referent, 0);
                     const QString adjectiveForm = catalog.form(adjective, pattern, caseKey, referent);
-                    const QString answer = determiner.isEmpty()
+                    const QString nounPhrase = determiner.isEmpty()
                         ? QStringLiteral("%1 %2").arg(adjectiveForm, bareNoun)
                         : QStringLiteral("%1 %2 %3").arg(determiner, adjectiveForm, bareNoun);
+                    const QString preposition = catalog.nouns.prepositionSpelling.value(prepositionKey);
                     bucket.append({prepositionKey,
-                                   catalog.nouns.prepositionSpelling.value(prepositionKey),
+                                   preposition,
                                    catalog.nouns.prepositionEnglish.value(prepositionKey),
                                    noun,
                                    catalog.nouns.form(noun, QStringLiteral("nominative"),
                                                              QStringLiteral("singular")),
                                    catalog.nouns.english.value(noun),
                                    adjective, catalog.english.value(adjective), articleType,
-                                   number, caseKey, answer});
+                                   number, caseKey,
+                                   QStringLiteral("%1 %2").arg(preposition, nounPhrase)});
                 }
                 shuffle(bucket);
                 buckets.append(bucket);
@@ -129,7 +131,7 @@ GermanPrepositionExerciseDialog::GermanPrepositionExerciseDialog(
     progressRow->addWidget(queueLabel_);
     layout->addLayout(progressRow);
 
-    auto *promptGroup = new QGroupBox("Build the noun phrase after the preposition");
+    auto *promptGroup = new QGroupBox("Type the preposition and declined noun phrase");
     auto *promptLayout = new QVBoxLayout(promptGroup);
     promptLayout->setContentsMargins(14, 16, 14, 14);
     promptLayout->setSpacing(2);
@@ -146,7 +148,7 @@ GermanPrepositionExerciseDialog::GermanPrepositionExerciseDialog(
     layout->addWidget(promptGroup);
 
     answerEdit_ = new QLineEdit;
-    answerEdit_->setPlaceholderText("Type the declined noun phrase (omit the preposition)");
+    answerEdit_->setPlaceholderText("Type the preposition, article (if any), adjective, and noun");
     layout->addWidget(answerEdit_);
     keyboard_ = createGermanKeyboard(answerEdit_, this);
     layout->addWidget(keyboard_);

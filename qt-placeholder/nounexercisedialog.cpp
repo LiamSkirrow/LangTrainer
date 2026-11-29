@@ -26,6 +26,22 @@ QString normalizedAnswer(const QString &answer, bool preserveCase)
     return preserveCase ? normalized : normalized.toCaseFolded();
 }
 
+QString russianPrepositionSurface(const QString &spelling, const QString &nounForm)
+{
+    if (spelling != QStringLiteral("с / со") &&
+        spelling != QStringLiteral("рядом с / со")) return spelling;
+
+    // In this noun deck, initial consonant clusters such as ст-, сл-, and шк-
+    // take со. The resolved spelling is also shown on the flashcard.
+    const bool cluster = nounForm.size() >= 2 &&
+        QStringLiteral("сзшж").contains(nounForm.at(0)) &&
+        QStringLiteral("бвгджзйклмнпрстфхцчшщ").contains(nounForm.at(1));
+    const QString particle = cluster || nounForm.startsWith(QStringLiteral("щ"))
+        ? QStringLiteral("со") : QStringLiteral("с");
+    return spelling.startsWith(QStringLiteral("рядом"))
+        ? QStringLiteral("рядом %1").arg(particle) : particle;
+}
+
 } // namespace
 
 NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
@@ -41,24 +57,29 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
 
     for (const QString &target : selectedTargets) {
         const QString caseKey = mode_ == Mode::Declension
-                                    ? (language_ == QLatin1String("German")
+                                    ? (catalog.numbers.size() > 1
                                            ? target.section(QLatin1Char('-'), 1)
                                            : target)
                                     : catalog.prepositionCase.value(target);
         const QStringList numbers = mode_ == Mode::Declension
-            ? QStringList{language_ == QLatin1String("German")
+            ? QStringList{catalog.numbers.size() > 1
                               ? target.section(QLatin1Char('-'), 0, 0)
                               : QStringLiteral("singular")}
             : catalog.numbers;
         for (const QString &number : numbers) {
             for (const QString &noun : selectedNouns) {
+                const QString nounForm = catalog.form(noun, caseKey, number);
+                const QString preposition = mode_ == Mode::Prepositions
+                    ? russianPrepositionSurface(catalog.prepositionSpelling.value(target), nounForm)
+                    : QString();
                 prompts_.append({noun, catalog.english.value(noun), catalog.gender.value(noun),
                                  number, caseKey,
-                                 mode_ == Mode::Prepositions
-                                     ? catalog.prepositionSpelling.value(target) : QString(),
+                                 preposition,
                                  mode_ == Mode::Prepositions
                                      ? catalog.prepositionEnglish.value(target) : QString(),
-                                 catalog.form(noun, caseKey, number)});
+                                 mode_ == Mode::Prepositions
+                                     ? QStringLiteral("%1 %2").arg(preposition, nounForm)
+                                     : nounForm});
             }
         }
     }
@@ -80,7 +101,7 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
                : QStringLiteral("Decline the article and noun after the preposition"))
         : (mode_ == Mode::Declension
                ? QStringLiteral("Decline the noun")
-               : QStringLiteral("Decline the noun after the preposition")));
+               : QStringLiteral("Type the preposition and declined noun")));
     auto *promptLayout = new QVBoxLayout(promptGroup);
     promptLayout->setContentsMargins(14, 16, 14, 14);
     promptLayout->setSpacing(3);
@@ -106,7 +127,9 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
     layout->addWidget(promptGroup);
 
     answerEdit_ = new QLineEdit;
-    answerEdit_->setPlaceholderText(language_ == QLatin1String("German")
+    answerEdit_->setPlaceholderText(mode_ == Mode::Prepositions
+        ? QStringLiteral("Type the preposition and declined noun (Cyrillic)")
+        : language_ == QLatin1String("German")
         ? QStringLiteral("Type the definite article and noun (include capitals)")
         : language_ == QLatin1String("Polish")
             ? QStringLiteral("Type the declined Polish noun (include diacritics)")
