@@ -53,6 +53,13 @@ add_executable(LangTrainer
     germanprepositionexercisedialog.h
     sentenceconstructiondialog.cpp
     sentenceconstructiondialog.h
+    germansentencedata.cpp
+    germansentencedata.h
+    germansentencegenerator.cpp
+    germansentencegenerator.h
+    sentenceexercisedialog.cpp
+    sentenceexercisedialog.h
+    german_sentences.json
     selectiondialog.cpp
     selectiondialog.h
     verbformsdialog.cpp

@@ -1,0 +1,338 @@
+[
+  {
+    "focus": "subordinate",
+    "detail": "weil",
+    "english": "I stay at home because it is raining.",
+    "answers": [
+      "Ich bleibe zu Hause, weil es regnet."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "weil",
+    "english": "She is tired because she worked.",
+    "answers": [
+      "Sie ist müde, weil sie gearbeitet hat."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "weil",
+    "english": "We are late because the train is slow.",
+    "answers": [
+      "Wir kommen zu spät, weil der Zug langsam ist."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "dass",
+    "english": "I know that he is here.",
+    "answers": [
+      "Ich weiß, dass er hier ist."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "dass",
+    "english": "She says that the book is new.",
+    "answers": [
+      "Sie sagt, dass das Buch neu ist."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "dass",
+    "english": "We think that you are right (informal singular).",
+    "answers": [
+      "Wir denken, dass du recht hast."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "wenn",
+    "english": "If it rains, we stay at home.",
+    "answers": [
+      "Wenn es regnet, bleiben wir zu Hause."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "wenn",
+    "english": "If you have time (informal singular), we cook.",
+    "answers": [
+      "Wenn du Zeit hast, kochen wir."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "wenn",
+    "english": "When I am tired, I drink tea.",
+    "answers": [
+      "Wenn ich müde bin, trinke ich Tee."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "obwohl",
+    "english": "He goes to work although he is ill.",
+    "answers": [
+      "Er geht zur Arbeit, obwohl er krank ist."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "obwohl",
+    "english": "She reads although she is tired.",
+    "answers": [
+      "Sie liest, obwohl sie müde ist."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "obwohl",
+    "english": "We go for a walk although it is raining.",
+    "answers": [
+      "Wir gehen spazieren, obwohl es regnet."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "bevor",
+    "english": "I wash my hands before I eat.",
+    "answers": [
+      "Ich wasche meine Hände, bevor ich esse."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "bevor",
+    "english": "She calls me before she leaves.",
+    "answers": [
+      "Sie ruft mich an, bevor sie geht."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "bevor",
+    "english": "We close the door before we go.",
+    "answers": [
+      "Wir schließen die Tür, bevor wir gehen."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "als",
+    "english": "When I was a child, I lived in Berlin.",
+    "answers": [
+      "Als ich ein Kind war, wohnte ich in Berlin."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "als",
+    "english": "When he arrived, we ate.",
+    "answers": [
+      "Als er ankam, aßen wir."
+    ]
+  },
+  {
+    "focus": "subordinate",
+    "detail": "als",
+    "english": "When she saw the dog, she laughed.",
+    "answers": [
+      "Als sie den Hund sah, lachte sie."
+    ]
+  },
+  {
+    "focus": "relative",
+    "detail": "nominative",
+    "english": "The man who lives here is friendly.",
+    "answers": [
+      "Der Mann, der hier wohnt, ist freundlich."
+    ],
+    "relative_pronoun": "der"
+  },
+  {
+    "focus": "relative",
+    "detail": "nominative",
+    "english": "The woman who is reading is my mother.",
+    "answers": [
+      "Die Frau, die liest, ist meine Mutter."
+    ],
+    "relative_pronoun": "die"
+  },
+  {
+    "focus": "relative",
+    "detail": "nominative",
+    "english": "The child that is sleeping is tired.",
+    "answers": [
+      "Das Kind, das schläft, ist müde."
+    ],
+    "relative_pronoun": "das"
+  },
+  {
+    "focus": "relative",
+    "detail": "accusative",
+    "english": "The man whom I know is here.",
+    "answers": [
+      "Der Mann, den ich kenne, ist hier."
+    ],
+    "relative_pronoun": "den"
+  },
+  {
+    "focus": "relative",
+    "detail": "accusative",
+    "english": "The book that she is reading is new.",
+    "answers": [
+      "Das Buch, das sie liest, ist neu."
+    ],
+    "relative_pronoun": "das"
+  },
+  {
+    "focus": "relative",
+    "detail": "accusative",
+    "english": "The woman whom he sees is my sister.",
+    "answers": [
+      "Die Frau, die er sieht, ist meine Schwester."
+    ],
+    "relative_pronoun": "die"
+  },
+  {
+    "focus": "relative",
+    "detail": "dative",
+    "english": "The man whom I help is tired.",
+    "answers": [
+      "Der Mann, dem ich helfe, ist müde."
+    ],
+    "relative_pronoun": "dem"
+  },
+  {
+    "focus": "relative",
+    "detail": "dative",
+    "english": "The woman whom we thank is here.",
+    "answers": [
+      "Die Frau, der wir danken, ist hier."
+    ],
+    "relative_pronoun": "der"
+  },
+  {
+    "focus": "relative",
+    "detail": "dative",
+    "english": "The child to whom she gives the book is happy.",
+    "answers": [
+      "Das Kind, dem sie das Buch gibt, ist glücklich."
+    ],
+    "relative_pronoun": "dem"
+  },
+  {
+    "focus": "relative",
+    "detail": "genitive",
+    "english": "The man whose dog is small is here.",
+    "answers": [
+      "Der Mann, dessen Hund klein ist, ist hier."
+    ],
+    "relative_pronoun": "dessen"
+  },
+  {
+    "focus": "relative",
+    "detail": "genitive",
+    "english": "The woman whose child is sleeping is tired.",
+    "answers": [
+      "Die Frau, deren Kind schläft, ist müde."
+    ],
+    "relative_pronoun": "deren"
+  },
+  {
+    "focus": "relative",
+    "detail": "genitive",
+    "english": "The children whose father is a teacher are here.",
+    "answers": [
+      "Die Kinder, deren Vater Lehrer ist, sind hier."
+    ],
+    "relative_pronoun": "deren"
+  },
+  {
+    "focus": "pronouns",
+    "english": "I give him the book.",
+    "answers": [
+      "Ich gebe ihm das Buch."
+    ]
+  },
+  {
+    "focus": "pronouns",
+    "english": "She sees us.",
+    "answers": [
+      "Sie sieht uns."
+    ]
+  },
+  {
+    "focus": "pronouns",
+    "english": "This is her book.",
+    "answers": [
+      "Das ist ihr Buch."
+    ]
+  },
+  {
+    "focus": "pronouns",
+    "english": "We help her.",
+    "answers": [
+      "Wir helfen ihr."
+    ]
+  },
+  {
+    "focus": "pronouns",
+    "english": "He gives it to me.",
+    "answers": [
+      "Er gibt es mir."
+    ]
+  },
+  {
+    "focus": "pronouns",
+    "english": "I see you (formal).",
+    "answers": [
+      "Ich sehe Sie."
+    ]
+  },
+  {
+    "focus": "adjectives",
+    "english": "The small dog is sleeping.",
+    "answers": [
+      "Der kleine Hund schläft."
+    ]
+  },
+  {
+    "focus": "adjectives",
+    "english": "I see a small dog.",
+    "answers": [
+      "Ich sehe einen kleinen Hund."
+    ]
+  },
+  {
+    "focus": "adjectives",
+    "english": "She helps the old woman.",
+    "answers": [
+      "Sie hilft der alten Frau."
+    ]
+  },
+  {
+    "focus": "adjectives",
+    "english": "Good children are reading.",
+    "answers": [
+      "Gute Kinder lesen."
+    ]
+  },
+  {
+    "focus": "adjectives",
+    "english": "We are buying a new car.",
+    "answers": [
+      "Wir kaufen ein neues Auto."
+    ]
+  },
+  {
+    "focus": "adjectives",
+    "english": "The red book is on the table.",
+    "answers": [
+      "Das rote Buch liegt auf dem Tisch."
+    ]
+  }
+]

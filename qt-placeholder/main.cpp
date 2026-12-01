@@ -19,8 +19,12 @@
 #include "polishoptionsdialog.h"
 #include "polishexercisedialog.h"
 #include "sentenceconstructiondialog.h"
+#include "sentenceexercisedialog.h"
+#include "germansentencedata.h"
+#include "germansentencegenerator.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDebug>
 #include <QComboBox>
 #include <QFont>
@@ -33,7 +37,11 @@
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPalette>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QSet>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -208,11 +216,31 @@ private:
             "Type the preposition and declined article, adjective, and noun.", "Choose nouns...", true);
         connect(prepositionButton, &QPushButton::clicked, this, [this] { startGermanPrepositionPractice(); });
         auto *sentenceButton = addPracticeRow(grid, 5, "Sentence Construction",
-            "Choose grammar points for future English-to-German translation cards.",
-            "Choose grammar...", true);
+            "Translate English sentences with one grammar focus at a time.",
+            "Choose focus...", true);
         connect(sentenceButton, &QPushButton::clicked, this, [this] {
-            SentenceConstructionDialog options(this);
-            options.exec();
+            GermanSentenceCatalog catalog;
+            QString error;
+            if (!loadGermanSentenceCatalog(catalog, error)) {
+                QMessageBox::critical(this, "Sentence data error", error);
+                return;
+            }
+            VerbCatalog verbs;
+            AdjectiveCatalog adjectives;
+            if (!loadVerbCatalog(QStringLiteral("German"), verbs, error) ||
+                !loadGermanAdjectiveCatalog(adjectives, error)) {
+                QMessageBox::critical(this, "Sentence data error", error);
+                return;
+            }
+            QHash<QString, QVector<GermanSentenceCard>> generated;
+            if (!generateGermanMainClauseDecks(verbs, adjectives, generated, error)) {
+                QMessageBox::critical(this, "Sentence data error", error);
+                return;
+            }
+            SentenceConstructionDialog options(catalog, generated, this);
+            if (options.exec() != QDialog::Accepted) return;
+            SentenceExerciseDialog exercise(options.sessionCards(), this);
+            exercise.exec();
         });
         addPracticeRow(grid, 6, "Listening and speaking",
             "Respond to spoken prompts.", "Practise", false);
@@ -650,6 +678,67 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName("LangTrainer");
 
     if (app.arguments().contains(QStringLiteral("--check-data"))) {
+        GermanSentenceCatalog sentenceCatalog;
+        QString sentenceError;
+        if (!loadGermanSentenceCatalog(sentenceCatalog, sentenceError)) {
+            qCritical().noquote() << sentenceError;
+            return 1;
+        }
+        qInfo().noquote() << QStringLiteral("Loaded %1 German sentence cards across single-focus topics.")
+                                 .arg(sentenceCatalog.cards.size());
+        const auto firstSentence = sentenceCatalog.cards.first();
+        SentenceExerciseDialog sentenceSmoke({firstSentence});
+        for (auto *label : sentenceSmoke.findChildren<QLabel *>())
+            if (label->text().startsWith(QLatin1String("Use:"))) {
+                qCritical() << "German sentence prompt still shows a vocabulary cue.";
+                return 1;
+            }
+        auto *sentenceEdit = sentenceSmoke.findChild<QPlainTextEdit *>();
+        if (!sentenceEdit) {
+            qCritical() << "German sentence answer field is missing.";
+            return 1;
+        }
+        sentenceEdit->setPlainText(firstSentence.answers.first());
+        for (auto *button : sentenceSmoke.findChildren<QPushButton *>())
+            if (button->text() == QLatin1String("Check answer")) button->click();
+        bool sentenceCorrect = false;
+        for (auto *label : sentenceSmoke.findChildren<QLabel *>())
+            if (label->text().startsWith(QLatin1String("Correct: 1 / 1 tried")))
+                sentenceCorrect = true;
+        if (!sentenceCorrect) {
+            qCritical() << "German sentence grading failed on a stored answer.";
+            return 1;
+        }
+        SentenceExerciseDialog noPeriodSmoke({firstSentence});
+        auto *noPeriodEdit = noPeriodSmoke.findChild<QPlainTextEdit *>();
+        QString noPeriodAnswer = firstSentence.answers.first();
+        noPeriodAnswer.chop(1);
+        noPeriodEdit->setPlainText(noPeriodAnswer);
+        for (auto *button : noPeriodSmoke.findChildren<QPushButton *>())
+            if (button->text() == QLatin1String("Check answer")) button->click();
+        bool noPeriodCorrect = false;
+        for (auto *label : noPeriodSmoke.findChildren<QLabel *>())
+            if (label->text().startsWith(QLatin1String("Correct: 1 / 1 tried")))
+                noPeriodCorrect = true;
+        if (!noPeriodCorrect) {
+            qCritical() << "German sentence grading required a final full stop.";
+            return 1;
+        }
+        SentenceExerciseDialog alternativeSmoke({firstSentence});
+        auto *alternativeEdit = alternativeSmoke.findChild<QPlainTextEdit *>();
+        alternativeEdit->setPlainText(QStringLiteral("A different valid translation."));
+        for (auto *button : alternativeSmoke.findChildren<QPushButton *>()) {
+            if (button->text() == QLatin1String("Check answer")) button->click();
+            if (button->text() == QLatin1String("Count as correct")) button->click();
+        }
+        bool overrideWorked = false;
+        for (auto *label : alternativeSmoke.findChildren<QLabel *>())
+            if (label->text().startsWith(QLatin1String("Correct: 1 / 1 tried")))
+                overrideWorked = true;
+        if (!overrideWorked) {
+            qCritical() << "German sentence manual correction failed.";
+            return 1;
+        }
         for (const QString &language : {QStringLiteral("Spanish"), QStringLiteral("Russian"),
                                         QStringLiteral("German"), QStringLiteral("Polish")}) {
             VerbCatalog catalog;
@@ -693,6 +782,116 @@ int main(int argc, char *argv[])
         }
         qInfo().noquote() << QStringLiteral("Loaded %1 German adjectives across 3 article patterns and 4 cases.")
                                  .arg(adjectives.adjectives.size());
+        QHash<QString, QVector<GermanSentenceCard>> generatedSentences;
+        QString generationError;
+        VerbCatalog germanVerbs;
+        if (!loadVerbCatalog(QStringLiteral("German"), germanVerbs, generationError) ||
+            !generateGermanMainClauseDecks(germanVerbs, adjectives,
+                                           generatedSentences, generationError)) {
+            qCritical().noquote() << generationError;
+            return 1;
+        }
+        SentenceConstructionDialog sentenceOptions(sentenceCatalog, generatedSentences);
+        auto *sessionSize = sentenceOptions.findChild<QComboBox *>(QStringLiteral("sentenceSessionSize"));
+        if (!sessionSize || sessionSize->findData(30) < 0) {
+            qCritical() << "German sentence session-size selector is missing.";
+            return 1;
+        }
+        sessionSize->setCurrentIndex(sessionSize->findData(30));
+        for (auto *button : sentenceOptions.findChildren<QRadioButton *>())
+            if (button->text() == QLatin1String("Present")) button->setChecked(true);
+        if (sentenceOptions.selectedCards().size() != 100 ||
+            sentenceOptions.sessionCards().size() != 30) {
+            qCritical() << "Generated German sentence chooser has no initial deck.";
+            return 1;
+        }
+        for (const QString &focus : {QStringLiteral("present"), QStringLiteral("simple-past"),
+                                     QStringLiteral("perfect"), QStringLiteral("future"),
+                                     QStringLiteral("main")}) {
+            const auto deck = generatedSentences.value(focus);
+            if (deck.size() != 100) {
+                qCritical() << "Invalid generated German deck:" << focus;
+                return 1;
+            }
+            QSet<QString> prompts;
+            for (const auto &card : deck) {
+                if (card.english.isEmpty() || card.answers.isEmpty() ||
+                    !card.english.at(0).isUpper() || !card.answers.first().at(0).isUpper() ||
+                    prompts.contains(card.english)) {
+                    qCritical() << "Invalid or repeated generated German card:" << focus << card.english;
+                    return 1;
+                }
+                prompts.insert(card.english);
+            }
+        }
+        for (const int size : {10, 20, 30, 50, 100, 0}) {
+            sessionSize->setCurrentIndex(sessionSize->findData(size));
+            const int expected = size == 0 ? 100 : size;
+            if (sentenceOptions.sessionCards().size() != expected) {
+                qCritical() << "German sentence session size failed:" << size;
+                return 1;
+            }
+        }
+        sessionSize->setCurrentIndex(sessionSize->findData(30));
+        const auto selectSentenceChoices = [&sentenceOptions](const QString &buttonName,
+                                                               const QSet<QString> &wanted) {
+            auto *button = sentenceOptions.findChild<QPushButton *>(buttonName);
+            if (!button) qFatal("German sentence multi-select button is missing.");
+            QTimer::singleShot(0, &sentenceOptions, [wanted] {
+                auto *chooser = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!chooser) qFatal("German sentence multi-select dialog did not open.");
+                for (auto *box : chooser->findChildren<QCheckBox *>())
+                    box->setChecked(wanted.contains(box->objectName()));
+                chooser->accept();
+            });
+            button->click();
+        };
+        for (auto *button : sentenceOptions.findChildren<QRadioButton *>())
+            if (button->text() == QLatin1String("Subordinate clause")) button->setChecked(true);
+        selectSentenceChoices(QStringLiteral("sentenceConjunctions"),
+                              {QStringLiteral("weil"), QStringLiteral("dass")});
+        if (sentenceOptions.selectedCards().size() != 6 ||
+            sentenceOptions.sessionCards().size() != 6) {
+            qCritical() << "German conjunction filtering failed.";
+            return 1;
+        }
+        selectSentenceChoices(QStringLiteral("sentenceConjunctions"),
+                              {QStringLiteral("weil"), QStringLiteral("dass"),
+                               QStringLiteral("wenn"), QStringLiteral("obwohl"),
+                               QStringLiteral("bevor"), QStringLiteral("als")});
+        sessionSize->setCurrentIndex(sessionSize->findData(10));
+        QSet<QString> drawnConjunctions;
+        const auto subordinateSession = sentenceOptions.sessionCards();
+        for (const auto &card : subordinateSession) drawnConjunctions.insert(card.detail);
+        if (sentenceOptions.selectedCards().size() != 18 ||
+            subordinateSession.size() != 10 || drawnConjunctions.size() != 6) {
+            qCritical() << "German mixed conjunction session failed.";
+            return 1;
+        }
+        for (auto *button : sentenceOptions.findChildren<QRadioButton *>())
+            if (button->text() == QLatin1String("Relative clause")) button->setChecked(true);
+        selectSentenceChoices(QStringLiteral("sentenceRelativePronouns"),
+                              {QStringLiteral("nominative:der"), QStringLiteral("genitive:deren")});
+        if (sentenceOptions.selectedCards().size() != 3 ||
+            sentenceOptions.sessionCards().size() != 3) {
+            qCritical() << "German relative-case filtering failed.";
+            return 1;
+        }
+        selectSentenceChoices(QStringLiteral("sentenceRelativePronouns"),
+                              {QStringLiteral("nominative:der"), QStringLiteral("nominative:die"),
+                               QStringLiteral("nominative:das"), QStringLiteral("accusative:den"),
+                               QStringLiteral("accusative:die"), QStringLiteral("accusative:das"),
+                               QStringLiteral("dative:dem"), QStringLiteral("dative:der"),
+                               QStringLiteral("genitive:dessen"), QStringLiteral("genitive:deren")});
+        QSet<QString> drawnPronouns;
+        const auto relativeSession = sentenceOptions.sessionCards();
+        for (const auto &card : relativeSession)
+            drawnPronouns.insert(card.detail + QLatin1Char(':') + card.relativePronoun);
+        if (sentenceOptions.selectedCards().size() != 12 ||
+            relativeSession.size() != 10 || drawnPronouns.size() != 10) {
+            qCritical() << "German mixed relative-pronoun session failed.";
+            return 1;
+        }
         const auto scoredCorrectly = [](QDialog &drill, const QString &response) {
             auto *edit = drill.findChild<QLineEdit *>();
             if (!edit) return false;
