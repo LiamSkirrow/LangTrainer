@@ -252,7 +252,7 @@ void NounExerciseDialog::revealAnswer()
     const Prompt &prompt = prompts_.at(questionIndex_);
     if (mode_ == Mode::Declension)
         FluencyStore().record(language_, QStringLiteral("noun"), prompt.noun,
-            FluencyKey::noun(prompt.number, prompt.caseKey), false);
+            FluencyKey::noun(prompt.number, prompt.caseKey), AttemptOutcome::Revealed);
     feedbackLabel_->setText(QStringLiteral("Answer: %1 (%2 case).")
                                 .arg(prompt.answer, caseName(prompt.caseKey)));
     answerEdit_->setEnabled(false);

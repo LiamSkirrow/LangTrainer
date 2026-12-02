@@ -43,6 +43,8 @@
 #include <QRadioButton>
 #include <QSet>
 #include <QSettings>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
@@ -140,6 +142,13 @@ public:
         });
         languageLayout->addStretch();
         layout->addWidget(languageGroup);
+
+        if (!fluency_.ready()) {
+            auto *trackingWarning = new QLabel(
+                QStringLiteral("Progress tracking is unavailable: %1").arg(fluency_.error()));
+            trackingWarning->setWordWrap(true);
+            layout->addWidget(trackingWarning);
+        }
 
         auto *selectionHint = new QLabel("Select a language to see its practice modes.");
         layout->addWidget(selectionHint);
@@ -726,6 +735,8 @@ int main(int argc, char *argv[])
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, testSettings.path());
         QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, testSettings.path());
+        FluencyStore::setDatabasePathForTesting(
+            testSettings.filePath(QStringLiteral("app-attempts.sqlite")));
         QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("langtrainer"));
         MainWindow modeSmoke;
         bool scheduledSelected = false;
@@ -737,9 +748,13 @@ int main(int argc, char *argv[])
             qCritical() << "Saved LangTrainer mode was not migrated to Scheduled mode.";
             return 1;
         }
-        const QString fluencyTestFile = testSettings.filePath(QStringLiteral("fluency.ini"));
+        const QString fluencyTestFile = testSettings.filePath(QStringLiteral("fluency.sqlite"));
         {
             FluencyStore fluency(fluencyTestFile);
+            if (!fluency.ready()) {
+                qCritical().noquote() << fluency.error();
+                return 1;
+            }
             const QString form = FluencyKey::verb(QStringLiteral("present"), QStringLiteral("1psing"));
             const QString otherForm = FluencyKey::verb(QStringLiteral("present"), QStringLiteral("3psing"));
             if (fluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
@@ -762,14 +777,67 @@ int main(int argc, char *argv[])
             if (fluency.formRating(QStringLiteral("German"), QStringLiteral("verb"),
                                    QStringLiteral("sehen"), FluencyKey::verb(
                                        QStringLiteral("present"), QStringLiteral("1psing")))
-                    != QLatin1String("100% (10/10)") ||
+                    != QLatin1String("100% (5/5)") ||
                 fluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
-                                   QStringLiteral("sehen")) != QLatin1String("90% (9/10)") ||
+                                   QStringLiteral("sehen")) != QLatin1String("80% (4/5)") ||
                 fluency.wordRating(QStringLiteral("Spanish"), QStringLiteral("verb"),
                                    QStringLiteral("sehen")) != QLatin1String("N/A")) {
                 qCritical() << "Fluency rolling window or persistence failed.";
                 return 1;
             }
+            const QString form = FluencyKey::verb(QStringLiteral("present"),
+                                                  QStringLiteral("1psing"));
+            for (int i = 0; i < 4; ++i)
+                fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                               QStringLiteral("kaufen"), form, true);
+            if (fluency.formScore(QStringLiteral("German"), QStringLiteral("verb"),
+                                  QStringLiteral("kaufen"), form).strong()) {
+                qCritical() << "A form became strong before five scored cards.";
+                return 1;
+            }
+            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                           QStringLiteral("kaufen"), form, false);
+            if (!fluency.formScore(QStringLiteral("German"), QStringLiteral("verb"),
+                                   QStringLiteral("kaufen"), form).strong()) {
+                qCritical() << "Four correct answers in five did not mark a form strong.";
+                return 1;
+            }
+            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                           QStringLiteral("kaufen"), form, false);
+            if (fluency.formScore(QStringLiteral("German"), QStringLiteral("verb"),
+                                  QStringLiteral("kaufen"), form).strong()) {
+                qCritical() << "Strong status did not follow the rolling five-card window.";
+                return 1;
+            }
+        }
+        {
+            const QString connection = QStringLiteral("attempt-log-check");
+            QSqlDatabase inspection = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            inspection.setDatabaseName(fluencyTestFile);
+            if (!inspection.open()) {
+                qCritical() << "Could not inspect the attempt log.";
+                return 1;
+            }
+            {
+                QSqlQuery query(inspection);
+                if (!query.exec(QStringLiteral(
+                        "SELECT COUNT(*), "
+                        "SUM(CASE WHEN outcome = 'correct' THEN 1 ELSE 0 END), "
+                        "MIN(attempted_at_utc), MIN(selection_mode), MAX(selection_mode), "
+                        "MIN(drill_mode), MAX(drill_mode) FROM attempts")) || !query.next() ||
+                    query.value(0).toInt() != 18 || query.value(1).toInt() != 14 ||
+                    query.value(2).toString().isEmpty() ||
+                    query.value(3).toString() != QLatin1String("scheduled") ||
+                    query.value(4).toString() != QLatin1String("scheduled") ||
+                    query.value(5).toString() != QLatin1String("verb_conjugation") ||
+                    query.value(6).toString() != QLatin1String("verb_conjugation")) {
+                    qCritical() << "The attempt log did not retain full history or metadata.";
+                    return 1;
+                }
+            }
+            inspection.close();
+            inspection = QSqlDatabase();
+            QSqlDatabase::removeDatabase(connection);
         }
         GermanSentenceCatalog sentenceCatalog;
         QString sentenceError;
@@ -1268,6 +1336,29 @@ int main(int argc, char *argv[])
             !answersCorrectly(QStringLiteral("z dobrym psem"))) {
             qCritical() << "Polish phrase grading did not require the preposition.";
             return 1;
+        }
+        {
+            const QString connection = QStringLiteral("direct-drill-check");
+            QSqlDatabase inspection = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            inspection.setDatabaseName(testSettings.filePath(QStringLiteral("app-attempts.sqlite")));
+            if (!inspection.open()) {
+                qCritical() << "Could not inspect direct-drill attempts.";
+                return 1;
+            }
+            {
+                QSqlQuery query(inspection);
+                if (!query.exec(QStringLiteral(
+                        "SELECT COUNT(*), "
+                        "SUM(CASE WHEN outcome = 'revealed' THEN 1 ELSE 0 END) "
+                        "FROM attempts")) || !query.next() ||
+                    query.value(0).toInt() != 5 || query.value(1).toInt() != 2) {
+                    qCritical() << "Direct drills, reveals, or stateless modes logged incorrectly.";
+                    return 1;
+                }
+            }
+            inspection.close();
+            inspection = QSqlDatabase();
+            QSqlDatabase::removeDatabase(connection);
         }
         return 0;
     }

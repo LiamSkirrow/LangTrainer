@@ -205,7 +205,7 @@ void VerbExerciseDialog::revealAnswer(bool skipped)
     if (skipped) {
         const Prompt &prompt = prompts_.at(questionIndex_);
         FluencyStore().record(language_, QStringLiteral("verb"), prompt.verb,
-            FluencyKey::verb(prompt.tense, prompt.subject), false);
+            FluencyKey::verb(prompt.tense, prompt.subject), AttemptOutcome::Revealed);
     }
     feedbackLabel_->setText(QStringLiteral("Answer: %1").arg(prompts_.at(questionIndex_).answer));
     answerEdit_->setEnabled(false);

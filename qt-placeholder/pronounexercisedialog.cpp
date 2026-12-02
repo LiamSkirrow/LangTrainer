@@ -217,7 +217,7 @@ void PronounExerciseDialog::revealAnswer()
     ++skipped_;
     const Prompt &prompt = prompts_.at(questionIndex_);
     FluencyStore().record(QStringLiteral("German"), QStringLiteral("pronoun"), prompt.pronoun,
-        FluencyKey::pronoun(prompt.caseKey, prompt.use, prompt.referent), false);
+        FluencyKey::pronoun(prompt.caseKey, prompt.use, prompt.referent), AttemptOutcome::Revealed);
     feedbackLabel_->setText(QStringLiteral("Answer: %1 (%2 case).")
                                 .arg(displayAnswers(prompt.answers), caseName(prompt.caseKey)));
     answerEdit_->setEnabled(false);

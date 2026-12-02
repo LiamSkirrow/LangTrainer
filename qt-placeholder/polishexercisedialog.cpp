@@ -241,7 +241,8 @@ void PolishExerciseDialog::resolve(bool reveal)
     if (mode_ == Mode::Adjectives)
         FluencyStore().record(QStringLiteral("Polish"), QStringLiteral("adjective"), prompt.adjective,
             FluencyKey::polishAdjective(prompt.number, prompt.caseKey, prompt.nounClass),
-            !reveal && correct);
+            reveal ? AttemptOutcome::Revealed
+                   : correct ? AttemptOutcome::Correct : AttemptOutcome::Incorrect);
     feedbackLabel_->setText(QStringLiteral("%1 %2 (%3 case).")
         .arg(reveal ? QStringLiteral("Answer:")
                     : correct ? QStringLiteral("Correct! Form:")

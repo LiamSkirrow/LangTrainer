@@ -1,8 +1,7 @@
 #pragma once
 
-#include <QSettings>
+#include <QSqlDatabase>
 #include <QString>
-#include <memory>
 
 struct VerbCatalog;
 struct NounCatalog;
@@ -13,7 +12,7 @@ struct PolishAdjectiveCatalog;
 struct FluencyScore {
     int correct = 0;
     int attempts = 0;
-    bool strong() const { return attempts >= 8 && correct * 5 >= attempts * 4; }
+    bool strong() const { return attempts == 5 && correct >= 4; }
 };
 
 struct FluencySummary {
@@ -25,13 +24,24 @@ struct FluencySummary {
     QString description() const;
 };
 
-// Each form and its base word keep independent rolling windows of ten results.
+enum class AttemptOutcome { Correct, Incorrect, Revealed };
+
+// Keeps every scored direct-drill attempt; fluency reads its most recent five.
 class FluencyStore {
 public:
     FluencyStore();
-    explicit FluencyStore(const QString &iniFilePath);
+    explicit FluencyStore(const QString &databasePath);
+    ~FluencyStore();
+    FluencyStore(const FluencyStore &) = delete;
+    FluencyStore &operator=(const FluencyStore &) = delete;
 
-    void record(const QString &language, const QString &partOfSpeech,
+    static void setDatabasePathForTesting(const QString &databasePath);
+    bool ready() const { return error_.isEmpty(); }
+    QString error() const { return error_; }
+
+    bool record(const QString &language, const QString &partOfSpeech,
+                const QString &lemma, const QString &formKey, AttemptOutcome outcome);
+    bool record(const QString &language, const QString &partOfSpeech,
                 const QString &lemma, const QString &formKey, bool correct);
     QString formRating(const QString &language, const QString &partOfSpeech,
                        const QString &lemma, const QString &formKey) const;
@@ -41,13 +51,15 @@ public:
                            const QString &lemma, const QString &formKey) const;
 
 private:
-    QString rating(const QString &scope, const QString &language,
+    QString rating(bool byForm, const QString &language,
                    const QString &partOfSpeech, const QString &lemma,
                    const QString &formKey) const;
-    QString key(const QString &scope, const QString &language,
-                const QString &partOfSpeech, const QString &lemma,
-                const QString &formKey) const;
-    std::unique_ptr<QSettings> settings_;
+    FluencyScore score(bool byForm, const QString &language,
+                       const QString &partOfSpeech, const QString &lemma,
+                       const QString &formKey) const;
+    QSqlDatabase database_;
+    QString connectionName_;
+    QString error_;
 };
 
 FluencySummary summarizeVerb(const FluencyStore &store, const VerbCatalog &catalog,

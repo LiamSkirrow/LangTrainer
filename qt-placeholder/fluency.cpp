@@ -6,8 +6,17 @@
 #include "polishadjectivedata.h"
 
 #include <QByteArray>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QDebug>
+#include <QSettings>
 #include <QSet>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
 #include <QStringList>
+#include <QUuid>
 
 namespace {
 QString packed(const QStringList &parts)
@@ -24,6 +33,26 @@ QString packed(const QStringList &parts)
 QString formParts(const QStringList &parts)
 {
     return packed(parts);
+}
+
+QString &testDatabasePath()
+{
+    static QString path;
+    return path;
+}
+
+QString vocabularyId(const QString &language, const QString &partOfSpeech,
+                     const QString &lemma)
+{
+    return QStringLiteral("builtin:%1").arg(packed({language, partOfSpeech, lemma}));
+}
+
+QString drillName(const QString &partOfSpeech)
+{
+    if (partOfSpeech == QLatin1String("verb")) return QStringLiteral("verb_conjugation");
+    if (partOfSpeech == QLatin1String("noun")) return QStringLiteral("noun_declension");
+    if (partOfSpeech == QLatin1String("pronoun")) return QStringLiteral("pronoun_declension");
+    return QStringLiteral("adjective_declension");
 }
 
 FluencySummary summarizeForms(const FluencyStore &store, const QString &language,
@@ -58,66 +87,154 @@ QString FluencySummary::description() const
     return QStringLiteral("%1 strong · %2 tried").arg(strongText(), triedText());
 }
 
-FluencyStore::FluencyStore() : settings_(std::make_unique<QSettings>()) {}
-
-FluencyStore::FluencyStore(const QString &iniFilePath)
-    : settings_(std::make_unique<QSettings>(iniFilePath, QSettings::IniFormat)) {}
-
-QString FluencyStore::key(const QString &scope, const QString &language,
-                          const QString &partOfSpeech, const QString &lemma,
-                          const QString &formKey) const
+void FluencyStore::setDatabasePathForTesting(const QString &databasePath)
 {
-    return QStringLiteral("fluency/v1/%1/%2")
-        .arg(scope, packed({language, partOfSpeech, lemma, formKey}));
+    testDatabasePath() = databasePath;
 }
 
-void FluencyStore::record(const QString &language, const QString &partOfSpeech,
+FluencyStore::FluencyStore() : FluencyStore(testDatabasePath()) {}
+
+FluencyStore::FluencyStore(const QString &databasePath)
+{
+    QString path = databasePath;
+    if (path.isEmpty()) {
+        const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (folder.isEmpty()) {
+            error_ = QStringLiteral("No writable application-data folder was found.");
+            return;
+        }
+        path = QDir(folder).filePath(QStringLiteral("attempts.sqlite"));
+    }
+    if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+        error_ = QStringLiteral("Could not create the attempt-log folder: %1").arg(path);
+        return;
+    }
+    connectionName_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    database_ = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName_);
+    database_.setDatabaseName(path);
+    if (!database_.open()) {
+        error_ = QStringLiteral("Could not open the attempt log: %1")
+                     .arg(database_.lastError().text());
+        return;
+    }
+    QSqlQuery query(database_);
+    if (!query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS attempts ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "attempted_at_utc TEXT NOT NULL, "
+            "vocab_id TEXT NOT NULL, language TEXT NOT NULL, "
+            "part_of_speech TEXT NOT NULL, lemma TEXT NOT NULL, "
+            "form_key TEXT NOT NULL, drill_mode TEXT NOT NULL, "
+            "selection_mode TEXT NOT NULL, "
+            "outcome TEXT NOT NULL CHECK(outcome IN ('correct','incorrect','revealed')))")) ||
+        !query.exec(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS attempts_form_recent "
+            "ON attempts(vocab_id, form_key, id DESC)")) ||
+        !query.exec(QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS attempts_word_recent "
+            "ON attempts(vocab_id, id DESC)"))) {
+        error_ = QStringLiteral("Could not initialize the attempt log: %1")
+                     .arg(query.lastError().text());
+    }
+}
+
+FluencyStore::~FluencyStore()
+{
+    if (connectionName_.isEmpty()) return;
+    database_.close();
+    database_ = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connectionName_);
+}
+
+bool FluencyStore::record(const QString &language, const QString &partOfSpeech,
                           const QString &lemma, const QString &formKey, bool correct)
 {
-    if (language.isEmpty() || partOfSpeech.isEmpty() || lemma.isEmpty() || formKey.isEmpty())
-        return;
-    for (const QString &scope : {QStringLiteral("word"), QStringLiteral("form")}) {
-        const QString path = key(scope, language, partOfSpeech, lemma,
-                                 scope == QLatin1String("form") ? formKey : QString());
-        QString results = settings_->value(path).toString();
-        results.append(correct ? QLatin1Char('1') : QLatin1Char('0'));
-        settings_->setValue(path, results.right(10));
-    }
-    settings_->sync();
+    return record(language, partOfSpeech, lemma, formKey,
+                  correct ? AttemptOutcome::Correct : AttemptOutcome::Incorrect);
 }
 
-QString FluencyStore::rating(const QString &scope, const QString &language,
+bool FluencyStore::record(const QString &language, const QString &partOfSpeech,
+                          const QString &lemma, const QString &formKey, AttemptOutcome outcome)
+{
+    if (!ready() || language.isEmpty() || partOfSpeech.isEmpty() ||
+        lemma.isEmpty() || formKey.isEmpty()) return false;
+    const QString result = outcome == AttemptOutcome::Correct ? QStringLiteral("correct")
+        : outcome == AttemptOutcome::Incorrect ? QStringLiteral("incorrect")
+                                               : QStringLiteral("revealed");
+    QString selectionMode = QSettings().value(QStringLiteral("practiceMode"),
+                                              QStringLiteral("free")).toString();
+    if (selectionMode == QLatin1String("langtrainer")) selectionMode = QStringLiteral("scheduled");
+    QSqlQuery query(database_);
+    query.prepare(QStringLiteral(
+        "INSERT INTO attempts (attempted_at_utc, vocab_id, language, part_of_speech, "
+        "lemma, form_key, drill_mode, selection_mode, outcome) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+    query.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    query.addBindValue(vocabularyId(language, partOfSpeech, lemma));
+    query.addBindValue(language);
+    query.addBindValue(partOfSpeech);
+    query.addBindValue(lemma);
+    query.addBindValue(formKey);
+    query.addBindValue(drillName(partOfSpeech));
+    query.addBindValue(selectionMode);
+    query.addBindValue(result);
+    if (query.exec()) return true;
+    qWarning().noquote() << "Could not save a vocabulary attempt:" << query.lastError().text();
+    return false;
+}
+
+FluencyScore FluencyStore::score(bool byForm, const QString &language,
+                                 const QString &partOfSpeech, const QString &lemma,
+                                 const QString &formKey) const
+{
+    FluencyScore result;
+    if (!ready()) return result;
+    QSqlQuery query(database_);
+    query.prepare(byForm
+        ? QStringLiteral("SELECT outcome FROM attempts WHERE vocab_id = ? AND form_key = ? "
+                         "ORDER BY id DESC LIMIT 5")
+        : QStringLiteral("SELECT outcome FROM attempts WHERE vocab_id = ? "
+                         "ORDER BY id DESC LIMIT 5"));
+    query.addBindValue(vocabularyId(language, partOfSpeech, lemma));
+    if (byForm) query.addBindValue(formKey);
+    if (!query.exec()) {
+        qWarning().noquote() << "Could not read vocabulary attempts:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        ++result.attempts;
+        if (query.value(0).toString() == QLatin1String("correct")) ++result.correct;
+    }
+    return result;
+}
+
+QString FluencyStore::rating(bool byForm, const QString &language,
                              const QString &partOfSpeech, const QString &lemma,
                              const QString &formKey) const
 {
-    const QString results = settings_->value(
-        key(scope, language, partOfSpeech, lemma, formKey)).toString();
-    if (results.isEmpty()) return QStringLiteral("N/A");
-    const int correct = results.count(QLatin1Char('1'));
-    const int percent = (100 * correct + results.size() / 2) / results.size();
-    return QStringLiteral("%1% (%2/%3)").arg(percent).arg(correct).arg(results.size());
+    const FluencyScore result = score(byForm, language, partOfSpeech, lemma, formKey);
+    if (result.attempts == 0) return QStringLiteral("N/A");
+    const int percent = (100 * result.correct + result.attempts / 2) / result.attempts;
+    return QStringLiteral("%1% (%2/%3)").arg(percent).arg(result.correct).arg(result.attempts);
 }
 
 QString FluencyStore::formRating(const QString &language, const QString &partOfSpeech,
                                  const QString &lemma, const QString &formKey) const
 {
-    return rating(QStringLiteral("form"), language, partOfSpeech, lemma, formKey);
+    return rating(true, language, partOfSpeech, lemma, formKey);
 }
 
 FluencyScore FluencyStore::formScore(const QString &language,
                                      const QString &partOfSpeech,
                                      const QString &lemma, const QString &formKey) const
 {
-    const QString results = settings_->value(
-        key(QStringLiteral("form"), language, partOfSpeech, lemma, formKey)).toString();
-    return {static_cast<int>(results.count(QLatin1Char('1'))),
-            static_cast<int>(results.size())};
+    return score(true, language, partOfSpeech, lemma, formKey);
 }
 
 QString FluencyStore::wordRating(const QString &language, const QString &partOfSpeech,
                                  const QString &lemma) const
 {
-    return rating(QStringLiteral("word"), language, partOfSpeech, lemma, {});
+    return rating(false, language, partOfSpeech, lemma, {});
 }
 
 namespace FluencyKey {

@@ -60,7 +60,7 @@ SelectionDialog::SelectionDialog(const SelectionDialogConfig &config, QWidget *p
         itemList_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         itemList_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
         itemList_->headerItem()->setToolTip(1,
-            QStringLiteral("At least 8 scored cards and 80% correct in the last 10 for that form."));
+            QStringLiteral("At least 4 correct answers in this form's most recent 5 scored cards."));
     } else {
         itemList_->setHeaderHidden(true);
     }

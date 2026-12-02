@@ -214,7 +214,8 @@ void AdjectiveExerciseDialog::revealAnswer()
     ++skipped_;
     const Prompt &prompt = prompts_.at(questionIndex_);
     FluencyStore().record(QStringLiteral("German"), QStringLiteral("adjective"), prompt.adjective,
-        FluencyKey::germanAdjective(prompt.pattern, prompt.caseKey, prompt.referent), false);
+        FluencyKey::germanAdjective(prompt.pattern, prompt.caseKey, prompt.referent),
+        AttemptOutcome::Revealed);
     feedbackLabel_->setText(QStringLiteral("Answer: %1. %2.")
                                 .arg(prompt.answer, adjectivePatternName(prompt.pattern)));
     answerEdit_->setEnabled(false);
