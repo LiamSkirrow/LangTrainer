@@ -1,4 +1,5 @@
 #include "adjectiveformsdialog.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -21,6 +22,9 @@ AdjectiveFormsDialog::AdjectiveFormsDialog(const AdjectiveCatalog &catalog,
     headingFont.setBold(true);
     heading->setFont(headingFont);
     layout->addWidget(heading);
+    FluencyStore fluency;
+    layout->addWidget(new QLabel(QStringLiteral("Forms: %1")
+        .arg(summarizeGermanAdjective(fluency, catalog, adjective).description())));
     auto *note = new QLabel("Forms used before a noun. In the mixed group, ein has no plural; "
                             "kein and possessive determiners follow the same adjective endings.");
     note->setWordWrap(true);
@@ -45,9 +49,16 @@ AdjectiveFormsDialog::AdjectiveFormsDialog(const AdjectiveCatalog &catalog,
             auto *row = new QTreeWidgetItem(group);
             row->setText(0, caseName(caseKey));
             const QStringList referents = adjectiveReferents();
-            for (int column = 0; column < referents.size(); ++column)
+            row->setSizeHint(0, QSize(0, forms->fontMetrics().height() * 2 + 9));
+            for (int column = 0; column < referents.size(); ++column) {
+                const QString rating = fluency.formRating(QStringLiteral("German"),
+                    QStringLiteral("adjective"), adjective,
+                    FluencyKey::germanAdjective(pattern, caseKey, referents.at(column)));
                 row->setText(column + 1,
-                             catalog.form(adjective, pattern, caseKey, referents.at(column)));
+                    QStringLiteral("%1\n%2").arg(catalog.form(adjective, pattern, caseKey,
+                        referents.at(column)), rating));
+                row->setToolTip(column + 1, QStringLiteral("Fluency: %1").arg(rating));
+            }
         }
     }
     forms->expandAll();

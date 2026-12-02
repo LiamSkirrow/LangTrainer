@@ -1,4 +1,5 @@
 #include "polishadjectiveformsdialog.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -20,13 +21,17 @@ PolishAdjectiveFormsDialog::PolishAdjectiveFormsDialog(
     font.setBold(true);
     heading->setFont(font);
     layout->addWidget(heading);
+    FluencyStore fluency;
+    layout->addWidget(new QLabel(QStringLiteral("Forms: %1")
+        .arg(summarizePolishAdjective(fluency, catalog, adjective).description())));
     auto *table = new QTreeWidget;
     table->setHeaderLabels({QStringLiteral("Number / case"), QStringLiteral("Noun type"),
-                            QStringLiteral("Adjective")});
+                            QStringLiteral("Adjective"), QStringLiteral("Fluency")});
     table->setAlternatingRowColors(true);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setColumnWidth(0, 150);
     table->setColumnWidth(1, 180);
+    table->setColumnWidth(2, 150);
     table->header()->setStretchLastSection(true);
     for (const QString &number : catalog.nouns.numbers) {
         auto *group = new QTreeWidgetItem(table);
@@ -47,6 +52,9 @@ PolishAdjectiveFormsDialog::PolishAdjectiveFormsDialog(
                                      ? QStringLiteral("Non-masculine-personal")
                                      : polishNounClassName(type));
                 item->setText(2, catalog.forms.value(key).value(adjective));
+                item->setText(3, fluency.formRating(QStringLiteral("Polish"),
+                    QStringLiteral("adjective"), adjective,
+                    FluencyKey::polishAdjective(number, caseKey, type)));
             }
         }
     }

@@ -1,5 +1,6 @@
 #include "polishexercisedialog.h"
 #include "polishkeyboard.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -237,6 +238,10 @@ void PolishExerciseDialog::resolve(bool reveal)
         if (correct) ++correct_;
         else incorrectCards_.append({prompt, answerEdit_->text().trimmed()});
     }
+    if (mode_ == Mode::Adjectives)
+        FluencyStore().record(QStringLiteral("Polish"), QStringLiteral("adjective"), prompt.adjective,
+            FluencyKey::polishAdjective(prompt.number, prompt.caseKey, prompt.nounClass),
+            !reveal && correct);
     feedbackLabel_->setText(QStringLiteral("%1 %2 (%3 case).")
         .arg(reveal ? QStringLiteral("Answer:")
                     : correct ? QStringLiteral("Correct! Form:")

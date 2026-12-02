@@ -1,6 +1,7 @@
 #include "pronounexercisedialog.h"
 #include "germankeyboard.h"
 #include "noundata.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -190,6 +191,8 @@ void PronounExerciseDialog::checkAnswer()
             break;
         }
     }
+    FluencyStore().record(QStringLiteral("German"), QStringLiteral("pronoun"), prompt.pronoun,
+        FluencyKey::pronoun(prompt.caseKey, prompt.use, prompt.referent), correct);
     if (correct)
         ++correct_;
     else
@@ -213,6 +216,8 @@ void PronounExerciseDialog::revealAnswer()
 {
     ++skipped_;
     const Prompt &prompt = prompts_.at(questionIndex_);
+    FluencyStore().record(QStringLiteral("German"), QStringLiteral("pronoun"), prompt.pronoun,
+        FluencyKey::pronoun(prompt.caseKey, prompt.use, prompt.referent), false);
     feedbackLabel_->setText(QStringLiteral("Answer: %1 (%2 case).")
                                 .arg(displayAnswers(prompt.answers), caseName(prompt.caseKey)));
     answerEdit_->setEnabled(false);

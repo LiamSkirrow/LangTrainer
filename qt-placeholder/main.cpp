@@ -22,6 +22,7 @@
 #include "sentenceexercisedialog.h"
 #include "germansentencedata.h"
 #include "germansentencegenerator.h"
+#include "fluency.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -41,7 +42,10 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSet>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QTimer>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -114,6 +118,26 @@ public:
         languagePicker->view()->setPalette(pickerPalette);
 
         languageLayout->addWidget(languagePicker);
+        languageLayout->addSpacing(18);
+        languageLayout->addWidget(new QLabel("Mode:"));
+        auto *freeMode = new QRadioButton("Free mode");
+        auto *scheduledMode = new QRadioButton("Scheduled mode");
+        scheduledMode->setToolTip("Automatic vocabulary selection is coming later; choose vocabulary manually for now.");
+        languageLayout->addWidget(freeMode);
+        languageLayout->addWidget(scheduledMode);
+        QSettings settings;
+        const QString savedMode = settings.value(QStringLiteral("practiceMode"),
+                                                  QStringLiteral("free")).toString();
+        (savedMode == QLatin1String("scheduled") || savedMode == QLatin1String("langtrainer")
+             ? scheduledMode : freeMode)->setChecked(true);
+        if (savedMode == QLatin1String("langtrainer"))
+            settings.setValue(QStringLiteral("practiceMode"), QStringLiteral("scheduled"));
+        connect(freeMode, &QRadioButton::toggled, this, [](bool checked) {
+            if (checked) QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("free"));
+        });
+        connect(scheduledMode, &QRadioButton::toggled, this, [](bool checked) {
+            if (checked) QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("scheduled"));
+        });
         languageLayout->addStretch();
         layout->addWidget(languageGroup);
 
@@ -150,6 +174,8 @@ public:
     }
 
 private:
+    FluencyStore fluency_;
+
     QGroupBox *createSpanishPracticeGroup()
     {
         auto *group = new QGroupBox("Spanish practice modes");
@@ -287,9 +313,12 @@ private:
         };
         QStringList sorted = catalog.adjectives;
         sorted.sort(Qt::CaseInsensitive);
-        for (const QString &adjective : sorted)
+        for (const QString &adjective : sorted) {
+            const auto summary = summarizePolishAdjective(fluency_, catalog, adjective);
             config.options.append({adjective, QStringLiteral("%1 — %2")
-                                       .arg(adjective, catalog.english.value(adjective))});
+                                       .arg(adjective, catalog.english.value(adjective)),
+                                   summary.strongText(), summary.triedText()});
+        }
         SelectionDialog adjectives(config, this);
         if (adjectives.exec() != QDialog::Accepted) return false;
         selected = adjectives.selectedValues();
@@ -382,8 +411,10 @@ private:
         for (const QString &pronoun : catalog.pronouns) {
             const QString family = catalog.kind.value(pronoun) == QLatin1String("personal")
                 ? QStringLiteral("Personal") : QStringLiteral("Possessive");
+            const auto summary = summarizePronoun(fluency_, catalog, pronoun);
             pronounConfig.options.append({pronoun,
-                QStringLiteral("%1 · %2").arg(family, catalog.displayName(pronoun))});
+                QStringLiteral("%1 · %2").arg(family, catalog.displayName(pronoun)),
+                summary.strongText(), summary.triedText()});
         }
         SelectionDialog pronouns(pronounConfig, this);
         if (pronouns.exec() != QDialog::Accepted)
@@ -431,9 +462,12 @@ private:
         };
         QStringList sorted = catalog.adjectives;
         sorted.sort(Qt::CaseInsensitive);
-        for (const QString &adjective : sorted)
+        for (const QString &adjective : sorted) {
+            const auto summary = summarizeGermanAdjective(fluency_, catalog, adjective);
             config.options.append({adjective, QStringLiteral("%1 — %2")
-                                       .arg(adjective, catalog.english.value(adjective))});
+                                       .arg(adjective, catalog.english.value(adjective)),
+                                   summary.strongText(), summary.triedText()});
+        }
         SelectionDialog adjectives(config, this);
         if (adjectives.exec() != QDialog::Accepted) return;
 
@@ -469,8 +503,10 @@ private:
         QStringList sortedVerbs = catalog.verbs;
         sortedVerbs.sort(Qt::CaseInsensitive);
         for (const QString &verb : sortedVerbs) {
+            const auto summary = summarizeVerb(fluency_, catalog, verb);
             verbConfig.options.append(
-                {verb, QStringLiteral("%1 — %2").arg(verb, catalog.english.value(verb))});
+                {verb, QStringLiteral("%1 — %2").arg(verb, catalog.english.value(verb)),
+                 summary.strongText(), summary.triedText()});
         }
         SelectionDialog verbs(verbConfig, this);
         if (verbs.exec() != QDialog::Accepted)
@@ -517,7 +553,8 @@ private:
             const QString label = catalog.language == QLatin1String("German")
                 ? QStringLiteral("%1 %2 — %3").arg(article, noun, catalog.english.value(noun))
                 : QStringLiteral("%1 — %2").arg(noun, catalog.english.value(noun));
-            config.options.append({noun, label});
+            const auto summary = summarizeNoun(fluency_, catalog, noun);
+            config.options.append({noun, label, summary.strongText(), summary.triedText()});
         }
         SelectionDialog nouns(config, this);
         if (nouns.exec() != QDialog::Accepted)
@@ -651,9 +688,12 @@ private:
         };
         QStringList sortedAdjectives = catalog.adjectives;
         sortedAdjectives.sort(Qt::CaseInsensitive);
-        for (const QString &adjective : sortedAdjectives)
+        for (const QString &adjective : sortedAdjectives) {
+            const auto summary = summarizeGermanAdjective(fluency_, catalog, adjective);
             adjectiveConfig.options.append({adjective, QStringLiteral("%1 — %2")
-                .arg(adjective, catalog.english.value(adjective))});
+                .arg(adjective, catalog.english.value(adjective)),
+                summary.strongText(), summary.triedText()});
+        }
         SelectionDialog adjectives(adjectiveConfig, this);
         if (adjectives.exec() != QDialog::Accepted)
             return;
@@ -678,6 +718,59 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName("LangTrainer");
 
     if (app.arguments().contains(QStringLiteral("--check-data"))) {
+        QTemporaryDir testSettings;
+        if (!testSettings.isValid()) {
+            qCritical() << "Could not create isolated data-check settings.";
+            return 1;
+        }
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, testSettings.path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, testSettings.path());
+        QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("langtrainer"));
+        MainWindow modeSmoke;
+        bool scheduledSelected = false;
+        for (auto *button : modeSmoke.findChildren<QRadioButton *>())
+            if (button->text() == QLatin1String("Scheduled mode"))
+                scheduledSelected = button->isChecked();
+        if (!scheduledSelected || QSettings().value(QStringLiteral("practiceMode"))
+                                  != QLatin1String("scheduled")) {
+            qCritical() << "Saved LangTrainer mode was not migrated to Scheduled mode.";
+            return 1;
+        }
+        const QString fluencyTestFile = testSettings.filePath(QStringLiteral("fluency.ini"));
+        {
+            FluencyStore fluency(fluencyTestFile);
+            const QString form = FluencyKey::verb(QStringLiteral("present"), QStringLiteral("1psing"));
+            const QString otherForm = FluencyKey::verb(QStringLiteral("present"), QStringLiteral("3psing"));
+            if (fluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
+                                   QStringLiteral("sehen")) != QLatin1String("N/A") ||
+                fluency.formRating(QStringLiteral("German"), QStringLiteral("verb"),
+                                   QStringLiteral("sehen"), form) != QLatin1String("N/A")) {
+                qCritical() << "Untested fluency did not show N/A.";
+                return 1;
+            }
+            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                           QStringLiteral("sehen"), form, false);
+            for (int i = 0; i < 10; ++i)
+                fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                               QStringLiteral("sehen"), form, true);
+            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                           QStringLiteral("sehen"), otherForm, false);
+        }
+        {
+            FluencyStore fluency(fluencyTestFile);
+            if (fluency.formRating(QStringLiteral("German"), QStringLiteral("verb"),
+                                   QStringLiteral("sehen"), FluencyKey::verb(
+                                       QStringLiteral("present"), QStringLiteral("1psing")))
+                    != QLatin1String("100% (10/10)") ||
+                fluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
+                                   QStringLiteral("sehen")) != QLatin1String("90% (9/10)") ||
+                fluency.wordRating(QStringLiteral("Spanish"), QStringLiteral("verb"),
+                                   QStringLiteral("sehen")) != QLatin1String("N/A")) {
+                qCritical() << "Fluency rolling window or persistence failed.";
+                return 1;
+            }
+        }
         GermanSentenceCatalog sentenceCatalog;
         QString sentenceError;
         if (!loadGermanSentenceCatalog(sentenceCatalog, sentenceError)) {
@@ -789,6 +882,13 @@ int main(int argc, char *argv[])
             !generateGermanMainClauseDecks(germanVerbs, adjectives,
                                            generatedSentences, generationError)) {
             qCritical().noquote() << generationError;
+            return 1;
+        }
+        const auto rollingSummary = summarizeVerb(FluencyStore(fluencyTestFile),
+                                                  germanVerbs, QStringLiteral("sehen"));
+        if (rollingSummary.total != 32 || rollingSummary.tried != 2 ||
+            rollingSummary.strong != 1) {
+            qCritical() << "Strong-form summary did not use all conjugation targets.";
             return 1;
         }
         SentenceConstructionDialog sentenceOptions(sentenceCatalog, generatedSentences);
@@ -907,6 +1007,142 @@ int main(int argc, char *argv[])
                 }
             return false;
         };
+        const auto reveal = [](QDialog &drill) {
+            for (auto *button : drill.findChildren<QPushButton *>())
+                if (button->text() == QLatin1String("Show answer")) {
+                    button->click();
+                    return;
+                }
+        };
+        VerbExerciseDialog verbFluency(germanVerbs, {QStringLiteral("sehen")},
+                                      {germanVerbs.tenses.first()});
+        reveal(verbFluency);
+        FluencyStore currentFluency;
+        if (currentFluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
+                                      QStringLiteral("sehen")) != QLatin1String("0% (0/1)")) {
+            qCritical() << "Verb reveal did not record a fluency miss.";
+            return 1;
+        }
+        const auto verbSummary = summarizeVerb(currentFluency, germanVerbs,
+                                               QStringLiteral("sehen"));
+        if (verbSummary.total != 32 || verbSummary.tried != 1 || verbSummary.strong != 0) {
+            qCritical() << "Verb summary did not account for untried tenses.";
+            return 1;
+        }
+        const QString noun = QStringLiteral("Hund");
+        NounExerciseDialog nounFluency(adjectives.nouns, {noun},
+            {QStringLiteral("singular-nominative")}, NounExerciseDialog::Mode::Declension);
+        if (!scoredCorrectly(nounFluency, adjectives.nouns.form(
+                noun, QStringLiteral("nominative"), QStringLiteral("singular"))) ||
+            currentFluency.formRating(QStringLiteral("German"), QStringLiteral("noun"), noun,
+                FluencyKey::noun(QStringLiteral("singular"), QStringLiteral("nominative")))
+                != QLatin1String("100% (1/1)")) {
+            qCritical() << "Noun answer did not update form fluency.";
+            return 1;
+        }
+        NounFormsDialog nounForms(adjectives.nouns, noun);
+        auto *nounTable = nounForms.findChild<QTreeWidget *>();
+        if (!nounTable || !nounTable->topLevelItem(0) ||
+            nounTable->topLevelItem(0)->child(0)->text(2) != QLatin1String("100% (1/1)")) {
+            qCritical() << "Noun form fluency is missing from View forms.";
+            return 1;
+        }
+        SelectionDialogConfig fluencySelection;
+        fluencySelection.title = QStringLiteral("Fluency check");
+        fluencySelection.itemName = QStringLiteral("nouns");
+        fluencySelection.settingsKey = QStringLiteral("dataCheck/fluencySelection");
+        fluencySelection.continueLabel = QStringLiteral("Continue");
+        const auto nounSummary = summarizeNoun(currentFluency, adjectives.nouns, noun);
+        if (nounSummary.total != 8 || nounSummary.tried != 1 || nounSummary.strong != 0) {
+            qCritical() << "Noun summary counted an untried form as strong.";
+            return 1;
+        }
+        fluencySelection.options.append({noun, noun,
+            nounSummary.strongText(), nounSummary.triedText()});
+        fluencySelection.options.append({QStringLiteral("Katze"), QStringLiteral("Katze"),
+            QStringLiteral("N/A"), QStringLiteral("0 / 8")});
+        SelectionDialog fluencyList(fluencySelection);
+        auto *list = fluencyList.findChild<QTreeWidget *>();
+        if (!list || list->columnCount() != 3 || !list->topLevelItem(0) ||
+            list->topLevelItem(0)->text(1) != QLatin1String("0 / 8") ||
+            list->topLevelItem(0)->text(2) != QLatin1String("1 / 8") ||
+            fluencyList.selectedValues().size() != 2) {
+            qCritical() << "Vocabulary selection columns do not show form coverage.";
+            return 1;
+        }
+        for (auto *button : fluencyList.findChildren<QPushButton *>())
+            if (button->text() == QLatin1String("Clear all")) button->click();
+        if (!fluencyList.selectedValues().isEmpty()) {
+            qCritical() << "Selection checklist did not clear its checked rows.";
+            return 1;
+        }
+        for (auto *button : fluencyList.findChildren<QPushButton *>())
+            if (button->text() == QLatin1String("Select all")) button->click();
+        if (fluencyList.selectedValues().size() != 2) {
+            qCritical() << "Selection checklist did not restore its checked rows.";
+            return 1;
+        }
+        QString personalPronoun;
+        for (const QString &candidate : pronouns.pronouns)
+            if (pronouns.kind.value(candidate) == QLatin1String("personal")) {
+                personalPronoun = candidate;
+                break;
+            }
+        PronounExerciseDialog pronounFluency(pronouns, {personalPronoun},
+                                             {QStringLiteral("nominative")});
+        if (personalPronoun.isEmpty() ||
+            !scoredCorrectly(pronounFluency, pronouns.answers(
+                personalPronoun, QStringLiteral("nominative")).first()) ||
+            currentFluency.formRating(QStringLiteral("German"), QStringLiteral("pronoun"),
+                personalPronoun, FluencyKey::pronoun(QStringLiteral("nominative"), {}, {}))
+                != QLatin1String("100% (1/1)")) {
+            qCritical() << "Pronoun answer did not update form fluency.";
+            return 1;
+        }
+        const auto pronounSummary = summarizePronoun(currentFluency, pronouns, personalPronoun);
+        if (pronounSummary.total != 4 || pronounSummary.tried != 1 ||
+            pronounSummary.strong != 0) {
+            qCritical() << "Pronoun summary did not count all cases.";
+            return 1;
+        }
+        PronounFormsDialog pronounForms(pronouns, personalPronoun);
+        auto *pronounTable = pronounForms.findChild<QTreeWidget *>();
+        if (!pronounTable || !pronounTable->topLevelItem(0) ||
+            pronounTable->topLevelItem(0)->text(2) != QLatin1String("100% (1/1)")) {
+            qCritical() << "Pronoun form fluency is missing from View forms.";
+            return 1;
+        }
+        AdjectiveTargets adjectiveTarget;
+        adjectiveTarget.patterns = {QStringLiteral("definite")};
+        adjectiveTarget.cases = {QStringLiteral("nominative")};
+        adjectiveTarget.referents = {QStringLiteral("m")};
+        adjectiveTarget.sessionLimit = 1;
+        AdjectiveExerciseDialog adjectiveFluency(adjectives, {QStringLiteral("klein")},
+                                                  adjectiveTarget);
+        if (!scoredCorrectly(adjectiveFluency, adjectives.form(QStringLiteral("klein"),
+                QStringLiteral("definite"), QStringLiteral("nominative"), QStringLiteral("m"))) ||
+            currentFluency.formRating(QStringLiteral("German"), QStringLiteral("adjective"),
+                QStringLiteral("klein"), FluencyKey::germanAdjective(
+                    QStringLiteral("definite"), QStringLiteral("nominative"), QStringLiteral("m")))
+                != QLatin1String("100% (1/1)")) {
+            qCritical() << "German adjective answer did not update form fluency.";
+            return 1;
+        }
+        const auto adjectiveSummary = summarizeGermanAdjective(currentFluency, adjectives,
+                                                               QStringLiteral("klein"));
+        if (adjectiveSummary.total != 48 || adjectiveSummary.tried != 1 ||
+            adjectiveSummary.strong != 0) {
+            qCritical() << "German adjective summary did not count all targets.";
+            return 1;
+        }
+        AdjectiveFormsDialog adjectiveForms(adjectives, QStringLiteral("klein"));
+        auto *adjectiveTable = adjectiveForms.findChild<QTreeWidget *>();
+        if (!adjectiveTable || !adjectiveTable->topLevelItem(0) ||
+            !adjectiveTable->topLevelItem(0)->child(0)->text(1)
+                 .contains(QLatin1String("100% (1/1)"))) {
+            qCritical() << "German adjective fluency is missing from View forms.";
+            return 1;
+        }
         GermanPrepositionOptions germanOptions;
         germanOptions.articleTypes = {QStringLiteral("definite")};
         germanOptions.numbers = {QStringLiteral("singular")};
@@ -954,6 +1190,35 @@ int main(int argc, char *argv[])
         }
         qInfo().noquote() << QStringLiteral("Loaded %1 Polish adjectives across 7 cases and 2 numbers.")
                                  .arg(polishAdjectives.adjectives.size());
+        PolishExerciseOptions polishTarget;
+        polishTarget.cases = {QStringLiteral("nominative")};
+        polishTarget.numbers = {QStringLiteral("singular")};
+        polishTarget.nounClasses = {QStringLiteral("m_personal")};
+        polishTarget.sessionLimit = 1;
+        PolishExerciseDialog polishFluency(polishAdjectives,
+            PolishExerciseDialog::Mode::Adjectives, {QStringLiteral("dobry")}, {}, {}, polishTarget);
+        reveal(polishFluency);
+        if (currentFluency.formRating(QStringLiteral("Polish"), QStringLiteral("adjective"),
+            QStringLiteral("dobry"), FluencyKey::polishAdjective(
+                QStringLiteral("singular"), QStringLiteral("nominative"),
+                QStringLiteral("m_personal"))) != QLatin1String("0% (0/1)")) {
+            qCritical() << "Polish adjective reveal did not update form fluency.";
+            return 1;
+        }
+        const auto polishSummary = summarizePolishAdjective(currentFluency, polishAdjectives,
+                                                            QStringLiteral("dobry"));
+        if (polishSummary.total == 0 || polishSummary.tried != 1 ||
+            polishSummary.strong != 0) {
+            qCritical() << "Polish adjective summary did not count its targets.";
+            return 1;
+        }
+        PolishAdjectiveFormsDialog polishForms(polishAdjectives, QStringLiteral("dobry"));
+        auto *polishTable = polishForms.findChild<QTreeWidget *>();
+        if (!polishTable || !polishTable->topLevelItem(0) ||
+            polishTable->topLevelItem(0)->child(0)->text(3) != QLatin1String("0% (0/1)")) {
+            qCritical() << "Polish adjective fluency is missing from View forms.";
+            return 1;
+        }
         const auto polishForm = [&polishAdjectives](const char *noun, const char *caseKey,
                                                     const char *number) {
             return polishAdjectives.form(QStringLiteral("dobry"), QString::fromUtf8(noun),

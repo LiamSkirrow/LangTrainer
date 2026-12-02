@@ -1,4 +1,5 @@
 #include "verbformsdialog.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -22,13 +23,18 @@ VerbFormsDialog::VerbFormsDialog(const VerbCatalog &catalog, const QString &verb
     headingFont.setPointSize(headingFont.pointSize() + 2);
     heading->setFont(headingFont);
     layout->addWidget(heading);
+    FluencyStore fluency;
+    layout->addWidget(new QLabel(QStringLiteral("Forms: %1")
+        .arg(summarizeVerb(fluency, catalog, verb).description())));
 
     auto *forms = new QTreeWidget;
-    forms->setHeaderLabels({QStringLiteral("Tense / subject"), QStringLiteral("Correct form")});
+    forms->setHeaderLabels({QStringLiteral("Tense / subject"), QStringLiteral("Correct form"),
+                            QStringLiteral("Fluency")});
     forms->setAlternatingRowColors(true);
     forms->setUniformRowHeights(true);
     forms->setEditTriggers(QAbstractItemView::NoEditTriggers);
     forms->setColumnWidth(0, 190);
+    forms->setColumnWidth(1, 340);
     forms->header()->setStretchLastSection(true);
 
     for (const QString &tense : catalog.tenses) {
@@ -43,6 +49,8 @@ VerbFormsDialog::VerbFormsDialog(const VerbCatalog &catalog, const QString &verb
             subjectItem->setText(0, subjectName(catalog.language, subject));
             subjectItem->setText(1, catalog.forms.value(
                 QStringLiteral("Verbs-%1-%2").arg(tense, subject)).value(verb));
+            subjectItem->setText(2, fluency.formRating(catalog.language,
+                QStringLiteral("verb"), verb, FluencyKey::verb(tense, subject)));
         }
     }
     forms->expandAll();

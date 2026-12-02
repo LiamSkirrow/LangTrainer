@@ -1,4 +1,5 @@
 #include "nounformsdialog.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -22,12 +23,17 @@ NounFormsDialog::NounFormsDialog(const NounCatalog &catalog, const QString &noun
     headingFont.setBold(true);
     heading->setFont(headingFont);
     layout->addWidget(heading);
+    FluencyStore fluency;
+    layout->addWidget(new QLabel(QStringLiteral("Forms: %1")
+        .arg(summarizeNoun(fluency, catalog, noun).description())));
     auto *forms = new QTreeWidget;
-    forms->setHeaderLabels({QStringLiteral("Number / case"), QStringLiteral("Correct form")});
+    forms->setHeaderLabels({QStringLiteral("Number / case"), QStringLiteral("Correct form"),
+                            QStringLiteral("Fluency")});
     forms->setAlternatingRowColors(true);
     forms->setUniformRowHeights(true);
     forms->setEditTriggers(QAbstractItemView::NoEditTriggers);
     forms->setColumnWidth(0, 160);
+    forms->setColumnWidth(1, 200);
     forms->header()->setStretchLastSection(true);
     for (const QString &number : catalog.numbers) {
         auto *numberItem = new QTreeWidgetItem(forms);
@@ -37,6 +43,8 @@ NounFormsDialog::NounFormsDialog(const NounCatalog &catalog, const QString &noun
             auto *item = new QTreeWidgetItem(numberItem);
             item->setText(0, caseName(caseKey));
             item->setText(1, catalog.form(noun, caseKey, number));
+            item->setText(2, fluency.formRating(catalog.language, QStringLiteral("noun"),
+                noun, FluencyKey::noun(number, caseKey)));
         }
     }
     forms->expandAll();

@@ -8,13 +8,15 @@
 #include <functional>
 
 class QLabel;
-class QListWidget;
+class QTreeWidget;
 class QPushButton;
 class QWidget;
 
 struct SelectionOption {
     QString value;
     QString label;
+    QString strongForms;
+    QString formsTried;
 };
 
 struct SelectionDialogConfig {
@@ -39,7 +41,7 @@ private:
 
     QString itemName_;
     QString settingsKey_;
-    QListWidget *itemList_ = nullptr;
+    QTreeWidget *itemList_ = nullptr;
     QLabel *countLabel_ = nullptr;
     QPushButton *continueButton_ = nullptr;
 };

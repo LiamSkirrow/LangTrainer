@@ -1,5 +1,6 @@
 #include "adjectiveexercisedialog.h"
 #include "germankeyboard.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -189,6 +190,8 @@ void AdjectiveExerciseDialog::checkAnswer()
     ++attempted_;
     const Prompt &prompt = prompts_.at(questionIndex_);
     const bool correct = normalizedAnswer(answerEdit_->text()) == normalizedAnswer(prompt.answer);
+    FluencyStore().record(QStringLiteral("German"), QStringLiteral("adjective"), prompt.adjective,
+        FluencyKey::germanAdjective(prompt.pattern, prompt.caseKey, prompt.referent), correct);
     if (correct) ++correct_;
     else incorrectCards_.append({prompt, answerEdit_->text().trimmed()});
     feedbackLabel_->setText(QStringLiteral("%1 %2. %3.")
@@ -210,6 +213,8 @@ void AdjectiveExerciseDialog::revealAnswer()
 {
     ++skipped_;
     const Prompt &prompt = prompts_.at(questionIndex_);
+    FluencyStore().record(QStringLiteral("German"), QStringLiteral("adjective"), prompt.adjective,
+        FluencyKey::germanAdjective(prompt.pattern, prompt.caseKey, prompt.referent), false);
     feedbackLabel_->setText(QStringLiteral("Answer: %1. %2.")
                                 .arg(prompt.answer, adjectivePatternName(prompt.pattern)));
     answerEdit_->setEnabled(false);

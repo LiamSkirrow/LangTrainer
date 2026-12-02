@@ -2,6 +2,7 @@
 #include "russiankeyboard.h"
 #include "germankeyboard.h"
 #include "polishkeyboard.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -178,6 +179,9 @@ void VerbExerciseDialog::checkAnswer()
     ++attempted_;
     const QString answer = prompts_.at(questionIndex_).answer;
     const bool correct = normalizedAnswer(answerEdit_->text()) == normalizedAnswer(answer);
+    const Prompt &prompt = prompts_.at(questionIndex_);
+    FluencyStore().record(language_, QStringLiteral("verb"), prompt.verb,
+        FluencyKey::verb(prompt.tense, prompt.subject), correct);
     if (correct)
         ++correct_;
     else
@@ -198,6 +202,11 @@ void VerbExerciseDialog::checkAnswer()
 void VerbExerciseDialog::revealAnswer(bool skipped)
 {
     if (skipped) ++skipped_;
+    if (skipped) {
+        const Prompt &prompt = prompts_.at(questionIndex_);
+        FluencyStore().record(language_, QStringLiteral("verb"), prompt.verb,
+            FluencyKey::verb(prompt.tense, prompt.subject), false);
+    }
     feedbackLabel_->setText(QStringLiteral("Answer: %1").arg(prompts_.at(questionIndex_).answer));
     answerEdit_->setEnabled(false);
     characterRow_->setEnabled(false);

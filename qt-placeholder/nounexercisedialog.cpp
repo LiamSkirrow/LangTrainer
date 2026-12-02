@@ -2,6 +2,7 @@
 #include "russiankeyboard.h"
 #include "germankeyboard.h"
 #include "polishkeyboard.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -223,6 +224,9 @@ void NounExerciseDialog::checkAnswer()
     const bool preserveCase = language_ == QLatin1String("German");
     const bool correct = normalizedAnswer(answerEdit_->text(), preserveCase) ==
                          normalizedAnswer(prompt.answer, preserveCase);
+    if (mode_ == Mode::Declension)
+        FluencyStore().record(language_, QStringLiteral("noun"), prompt.noun,
+            FluencyKey::noun(prompt.number, prompt.caseKey), correct);
     if (correct)
         ++correct_;
     else
@@ -246,6 +250,9 @@ void NounExerciseDialog::revealAnswer()
 {
     ++skipped_;
     const Prompt &prompt = prompts_.at(questionIndex_);
+    if (mode_ == Mode::Declension)
+        FluencyStore().record(language_, QStringLiteral("noun"), prompt.noun,
+            FluencyKey::noun(prompt.number, prompt.caseKey), false);
     feedbackLabel_->setText(QStringLiteral("Answer: %1 (%2 case).")
                                 .arg(prompt.answer, caseName(prompt.caseKey)));
     answerEdit_->setEnabled(false);

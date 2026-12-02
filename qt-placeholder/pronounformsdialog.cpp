@@ -1,5 +1,6 @@
 #include "pronounformsdialog.h"
 #include "noundata.h"
+#include "fluency.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -22,6 +23,9 @@ PronounFormsDialog::PronounFormsDialog(const PronounCatalog &catalog,
     heading->setFont(headingFont);
     heading->setWordWrap(true);
     layout->addWidget(heading);
+    FluencyStore fluency;
+    layout->addWidget(new QLabel(QStringLiteral("Forms: %1")
+        .arg(summarizePronoun(fluency, catalog, pronoun).description())));
     if (catalog.kind.value(pronoun) == QLatin1String("personal")) {
         auto *note = new QLabel("Genitive personal forms are rare in everyday German.");
         note->setWordWrap(true);
@@ -29,11 +33,13 @@ PronounFormsDialog::PronounFormsDialog(const PronounCatalog &catalog,
     }
 
     auto *forms = new QTreeWidget;
-    forms->setHeaderLabels({QStringLiteral("Use / referent / case"), QStringLiteral("Correct form")});
+    forms->setHeaderLabels({QStringLiteral("Use / referent / case"), QStringLiteral("Correct form"),
+                            QStringLiteral("Fluency")});
     forms->setAlternatingRowColors(true);
     forms->setUniformRowHeights(true);
     forms->setEditTriggers(QAbstractItemView::NoEditTriggers);
     forms->setColumnWidth(0, 295);
+    forms->setColumnWidth(1, 240);
     forms->header()->setStretchLastSection(true);
 
     if (catalog.kind.value(pronoun) == QLatin1String("personal")) {
@@ -41,6 +47,9 @@ PronounFormsDialog::PronounFormsDialog(const PronounCatalog &catalog,
             auto *item = new QTreeWidgetItem(forms);
             item->setText(0, caseName(caseKey));
             item->setText(1, catalog.answers(pronoun, caseKey).join(QStringLiteral(" / ")));
+            item->setText(2, fluency.formRating(QStringLiteral("German"),
+                QStringLiteral("pronoun"), pronoun,
+                FluencyKey::pronoun(caseKey, {}, {})));
         }
     } else {
         for (const QString &use : {QStringLiteral("before"), QStringLiteral("alone")}) {
@@ -58,6 +67,9 @@ PronounFormsDialog::PronounFormsDialog(const PronounCatalog &catalog,
                     caseItem->setText(0, caseName(caseKey));
                     caseItem->setText(1, catalog.answers(pronoun, caseKey, use, referent)
                                               .join(QStringLiteral(" / ")));
+                    caseItem->setText(2, fluency.formRating(QStringLiteral("German"),
+                        QStringLiteral("pronoun"), pronoun,
+                        FluencyKey::pronoun(caseKey, use, referent)));
                 }
             }
         }
