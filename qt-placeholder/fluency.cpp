@@ -92,7 +92,14 @@ void FluencyStore::setDatabasePathForTesting(const QString &databasePath)
     testDatabasePath() = databasePath;
 }
 
-FluencyStore::FluencyStore() : FluencyStore(testDatabasePath()) {}
+QString FluencyStore::databasePath()
+{
+    if (!testDatabasePath().isEmpty()) return testDatabasePath();
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+        .filePath(QStringLiteral("attempts.sqlite"));
+}
+
+FluencyStore::FluencyStore() : FluencyStore(databasePath()) {}
 
 FluencyStore::FluencyStore(const QString &databasePath)
 {

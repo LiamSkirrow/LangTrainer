@@ -23,6 +23,8 @@
 #include "germansentencedata.h"
 #include "germansentencegenerator.h"
 #include "fluency.h"
+#include "addworddialog.h"
+#include "customvocab.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -151,7 +153,16 @@ public:
         }
 
         auto *selectionHint = new QLabel("Select a language to see its practice modes.");
-        layout->addWidget(selectionHint);
+        auto *hintRow = new QHBoxLayout;
+        hintRow->addWidget(selectionHint);
+        hintRow->addStretch();
+        auto *addWordButton = new QPushButton(QStringLiteral("Add word..."));
+        hintRow->addWidget(addWordButton);
+        layout->addLayout(hintRow);
+        connect(addWordButton, &QPushButton::clicked, this, [this, languagePicker] {
+            AddWordDialog dialog(languagePicker->currentData().toString(), this);
+            dialog.exec();
+        });
 
         auto *spanishGroup = createSpanishPracticeGroup();
         auto *russianGroup = createRussianPracticeGroup();
@@ -1359,6 +1370,121 @@ int main(int argc, char *argv[])
             inspection.close();
             inspection = QSqlDatabase();
             QSqlDatabase::removeDatabase(connection);
+        }
+        // Saved words must round-trip through the same catalogs that feed the drills.
+        {
+            QString error;
+            VerbCatalog spanishVerbs;
+            if (!loadVerbCatalog(QStringLiteral("Spanish"), spanishVerbs, error)) {
+                qCritical().noquote() << error;
+                return 1;
+            }
+            CustomWord verb{QStringLiteral("Spanish"), QStringLiteral("verb"),
+                            QStringLiteral("probar_custom"), QStringLiteral("test"), {}, {}};
+            for (const QString &tense : spanishVerbs.tenses)
+                for (const QString &subject : spanishVerbs.subjectsForTense(tense)) {
+                    const QString key = QStringLiteral("Verbs-%1-%2").arg(tense, subject);
+                    verb.forms.insert(key, spanishVerbs.forms.value(key).value(QStringLiteral("hablar")));
+                }
+            CustomWord incomplete = verb;
+            incomplete.forms.remove(incomplete.forms.cbegin().key());
+            if (CustomVocabulary::save(incomplete, error)) {
+                qCritical() << "Incomplete custom verb was accepted.";
+                return 1;
+            }
+            error.clear();
+            if (!CustomVocabulary::save(verb, error)) {
+                qCritical().noquote() << "Could not save custom verb:" << error;
+                return 1;
+            }
+            VerbCatalog reloadedVerbs;
+            if (!loadVerbCatalog(QStringLiteral("Spanish"), reloadedVerbs, error) ||
+                !reloadedVerbs.verbs.contains(verb.lemma) ||
+                reloadedVerbs.forms.value(QStringLiteral("Verbs-present-1psing")).value(verb.lemma)
+                    != QLatin1String("hablo")) {
+                qCritical().noquote() << "Custom verb did not enter the drill catalog:" << error;
+                return 1;
+            }
+            CustomWord noun{QStringLiteral("German"), QStringLiteral("noun"),
+                            QStringLiteral("Probe"), QStringLiteral("test"), QStringLiteral("f"), {}};
+            for (const QString &number : adjectives.nouns.numbers)
+                for (const QString &caseKey : adjectives.nouns.cases)
+                    noun.forms.insert(number + QLatin1Char('-') + caseKey,
+                        adjectives.nouns.form(QStringLiteral("Zeit"), caseKey, number));
+            if (!CustomVocabulary::save(noun, error)) {
+                qCritical().noquote() << "Could not save custom noun:" << error;
+                return 1;
+            }
+            NounCatalog reloadedNouns;
+            if (!loadNounCatalog(QStringLiteral("German"), reloadedNouns, error) ||
+                !reloadedNouns.nouns.contains(noun.lemma) ||
+                reloadedNouns.gender.value(noun.lemma) != QLatin1String("f")) {
+                qCritical().noquote() << "Custom noun did not enter the drill catalog:" << error;
+                return 1;
+            }
+            CustomWord adjective{QStringLiteral("German"), QStringLiteral("adjective"),
+                                 QStringLiteral("probehaft"), QStringLiteral("test-like"),
+                                 QStringLiteral("probehaft"), {}};
+            for (const QString &pattern : adjectivePatterns())
+                for (const QString &caseKey : adjectives.nouns.cases)
+                    for (const QString &referent : adjectiveReferents())
+                        adjective.forms.insert(pattern + QLatin1Char('-') + caseKey +
+                            QLatin1Char('-') + referent,
+                            regularGermanAdjectiveForm(adjective.detail, pattern, caseKey, referent));
+            if (!CustomVocabulary::save(adjective, error)) {
+                qCritical().noquote() << "Could not save custom adjective:" << error;
+                return 1;
+            }
+            AdjectiveCatalog reloadedAdjectives;
+            if (!loadGermanAdjectiveCatalog(reloadedAdjectives, error) ||
+                !reloadedAdjectives.adjectives.contains(adjective.lemma) ||
+                reloadedAdjectives.form(adjective.lemma, QStringLiteral("none"),
+                    QStringLiteral("dative"), QStringLiteral("f")) != QLatin1String("probehafter")) {
+                qCritical().noquote() << "Custom adjective did not enter the drill catalog:" << error;
+                return 1;
+            }
+            if (!currentFluency.record(QStringLiteral("German"), QStringLiteral("adjective"),
+                                       adjective.lemma, FluencyKey::germanAdjective(
+                                           QStringLiteral("none"), QStringLiteral("dative"),
+                                           QStringLiteral("f")), true) ||
+                currentFluency.wordRating(QStringLiteral("German"), QStringLiteral("adjective"),
+                                          adjective.lemma) != QLatin1String("100% (1/1)")) {
+                qCritical() << "Custom vocabulary did not participate in fluency tracking.";
+                return 1;
+            }
+            CustomWord pronoun{QStringLiteral("German"), QStringLiteral("pronoun"),
+                               QStringLiteral("probe_pronoun"), QStringLiteral("test pronoun"),
+                               QStringLiteral("personal"), {}};
+            for (const QString &caseKey : pronouns.cases)
+                pronoun.forms.insert(QStringLiteral("personal-%1").arg(caseKey),
+                    pronouns.answers(QStringLiteral("personal-ich"), caseKey).first());
+            if (!CustomVocabulary::save(pronoun, error)) {
+                qCritical().noquote() << "Could not save custom pronoun:" << error;
+                return 1;
+            }
+            PronounCatalog reloadedPronouns;
+            if (!loadGermanPronounCatalog(reloadedPronouns, error) ||
+                !reloadedPronouns.pronouns.contains(pronoun.lemma) ||
+                reloadedPronouns.answers(pronoun.lemma, QStringLiteral("dative")).isEmpty()) {
+                qCritical().noquote() << "Custom pronoun did not enter the drill catalog:" << error;
+                return 1;
+            }
+            CustomWord polishAdjective{QStringLiteral("Polish"), QStringLiteral("adjective"),
+                                       QStringLiteral("testowy_custom"), QStringLiteral("test"), {}, {}};
+            for (auto it = polishAdjectives.forms.cbegin(); it != polishAdjectives.forms.cend(); ++it)
+                polishAdjective.forms.insert(it.key(), it.value().value(QStringLiteral("dobry")));
+            if (!CustomVocabulary::save(polishAdjective, error)) {
+                qCritical().noquote() << "Could not save custom Polish adjective:" << error;
+                return 1;
+            }
+            PolishAdjectiveCatalog reloadedPolishAdjectives;
+            if (!loadPolishAdjectiveCatalog(reloadedPolishAdjectives, error) ||
+                !reloadedPolishAdjectives.adjectives.contains(polishAdjective.lemma) ||
+                reloadedPolishAdjectives.form(polishAdjective.lemma, QStringLiteral("pies"),
+                    QStringLiteral("accusative"), QStringLiteral("singular")).isEmpty()) {
+                qCritical().noquote() << "Custom Polish adjective did not enter the drill catalog:" << error;
+                return 1;
+            }
         }
         return 0;
     }

@@ -1,4 +1,5 @@
 #include "verbdata.h"
+#include "customvocab.h"
 
 #include <QFile>
 #include <QSet>
@@ -157,7 +158,7 @@ bool loadVerbCatalog(const QString &language, VerbCatalog &catalog, QString &err
 
     catalog = loaded;
     error.clear();
-    return true;
+    return CustomVocabulary::append(catalog, error);
 }
 
 QString tenseName(const QString &language, const QString &tense)

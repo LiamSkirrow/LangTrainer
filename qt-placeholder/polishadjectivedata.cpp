@@ -1,4 +1,5 @@
 #include "polishadjectivedata.h"
+#include "customvocab.h"
 
 #include <QFile>
 #include <QSet>
@@ -95,7 +96,7 @@ bool loadPolishAdjectiveCatalog(PolishAdjectiveCatalog &catalog, QString &error)
     }
     catalog = loaded;
     error.clear();
-    return true;
+    return CustomVocabulary::append(catalog, error);
 }
 
 QString polishNounClassName(const QString &nounClass)

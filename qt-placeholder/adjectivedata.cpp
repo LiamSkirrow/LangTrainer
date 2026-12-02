@@ -1,4 +1,5 @@
 #include "adjectivedata.h"
+#include "customvocab.h"
 
 #include <QFile>
 #include <QSet>
@@ -72,11 +73,24 @@ QString adjectiveReferentName(const QString &referent)
 QString AdjectiveCatalog::form(const QString &adjective, const QString &pattern,
                                const QString &caseKey, const QString &referent) const
 {
+    const QString key = pattern + QLatin1Char('-') + caseKey + QLatin1Char('-') + referent;
+    if (customForms.value(key).contains(adjective))
+        return customForms.value(key).value(adjective);
     const int p = patterns.indexOf(pattern);
     const int c = cases.indexOf(caseKey);
     const int r = referents.indexOf(referent);
     if (!adjectives.contains(adjective) || p < 0 || c < 0 || r < 0) return {};
     return stems.value(adjective, adjective) + QString::fromLatin1(endings[p][c][r]);
+}
+
+QString regularGermanAdjectiveForm(const QString &stem, const QString &pattern,
+                                  const QString &caseKey, const QString &referent)
+{
+    const int p = patterns.indexOf(pattern);
+    const int c = cases.indexOf(caseKey);
+    const int r = referents.indexOf(referent);
+    if (stem.isEmpty() || p < 0 || c < 0 || r < 0) return {};
+    return stem + QString::fromLatin1(endings[p][c][r]);
 }
 
 QString adjectiveDeterminer(const QString &pattern, const QString &caseKey,
@@ -175,5 +189,5 @@ bool loadGermanAdjectiveCatalog(AdjectiveCatalog &catalog, QString &error)
     }
     catalog = loaded;
     error.clear();
-    return true;
+    return CustomVocabulary::append(catalog, error);
 }

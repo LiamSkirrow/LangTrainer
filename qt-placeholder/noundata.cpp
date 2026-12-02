@@ -1,4 +1,5 @@
 #include "noundata.h"
+#include "customvocab.h"
 
 #include <QFile>
 #include <QSet>
@@ -191,7 +192,7 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
     }
     catalog = loaded;
     error.clear();
-    return true;
+    return CustomVocabulary::append(catalog, error);
 }
 
 bool loadRussianNounCatalog(NounCatalog &catalog, QString &error)

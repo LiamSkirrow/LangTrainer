@@ -13,6 +13,10 @@ add_executable(LangTrainer
     main.cpp
     fluency.cpp
     fluency.h
+    customvocab.cpp
+    customvocab.h
+    addworddialog.cpp
+    addworddialog.h
     verbdata.cpp
     verbdata.h
     noundata.cpp

@@ -36,6 +36,7 @@ public:
     FluencyStore &operator=(const FluencyStore &) = delete;
 
     static void setDatabasePathForTesting(const QString &databasePath);
+    static QString databasePath();
     bool ready() const { return error_.isEmpty(); }
     QString error() const { return error_; }
 

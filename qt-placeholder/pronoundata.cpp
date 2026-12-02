@@ -1,4 +1,5 @@
 #include "pronoundata.h"
+#include "customvocab.h"
 
 #include <QFile>
 #include <QSet>
@@ -177,7 +178,7 @@ bool loadGermanPronounCatalog(PronounCatalog &catalog, QString &error)
     }
     catalog = loaded;
     error.clear();
-    return true;
+    return CustomVocabulary::append(catalog, error);
 }
 
 QString pronounUseName(const QString &use)
