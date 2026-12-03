@@ -1,0 +1,147 @@
+schema_version: 1
+language:
+  id: pl-PL
+  display_name: Polish (Polski)
+  autonym: Polski
+  locale: pl-PL
+parts_of_speech:
+  verb: Verb
+  noun: Noun
+  adjective: Adjective
+  preposition: Preposition
+features:
+  tense:
+    present: Present (teraźniejszy)
+    past: Past (przeszły)
+    future: Future (przyszły)
+  subject:
+    1psing: ja
+    2psing: ty
+    3psing: on / ona / ono
+    1ppl: my
+    2ppl: wy
+    3ppl: oni / one
+    1psing_m: ja (male speaker)
+    1psing_f: ja (female speaker)
+    2psing_m: ty (male listener)
+    2psing_f: ty (female listener)
+    3psing_m: "on"
+    3psing_f: ona
+    3psing_n: ono
+    1ppl_mp: my (masculine-personal)
+    1ppl_np: my (non-masculine-personal)
+    2ppl_mp: wy (masculine-personal)
+    2ppl_np: wy (non-masculine-personal)
+    3ppl_mp: oni
+    3ppl_np: one
+  case:
+    nominative: Nominative
+    genitive: Genitive
+    dative: Dative
+    accusative: Accusative
+    instrumental: Instrumental
+    locative: Locative
+    vocative: Vocative
+  number:
+    singular: Singular
+    plural: Plural
+  noun_class:
+    m_personal: Masculine personal
+    m_animate: Masculine animate
+    m_inanimate: Masculine inanimate
+    f: Feminine
+    n: Neuter
+    other: Other plural
+form_sets:
+  verb:
+    part_of_speech: verb
+    dimensions: [tense, subject]
+    groups:
+      - tense: [present]
+        subject: [1psing, 2psing, 3psing, 1ppl, 2ppl, 3ppl]
+      - tense: [past, future]
+        subject: [1psing_m, 1psing_f, 2psing_m, 2psing_f, 3psing_m, 3psing_f, 3psing_n, 1ppl_mp, 1ppl_np, 2ppl_mp, 2ppl_np, 3ppl_mp, 3ppl_np]
+  noun:
+    part_of_speech: noun
+    dimensions: [number, case]
+    groups:
+      - number: [singular, plural]
+        case: [nominative, genitive, dative, accusative, instrumental, locative, vocative]
+  adjective:
+    part_of_speech: adjective
+    dimensions: [number, case, noun_class]
+    groups:
+      - number: [singular]
+        case: [nominative, genitive, dative, accusative, instrumental, locative, vocative]
+        noun_class: [m_animate, m_inanimate, f, n]
+      - number: [plural]
+        case: [nominative, genitive, dative, accusative, instrumental, locative, vocative]
+        noun_class: [m_personal, other]
+keyboard:
+  rows: [ąćęłńóśźż]
+answer:
+  unicode_normalization: NFC
+  trim_whitespace: true
+  collapse_whitespace: true
+  case_sensitive: false
+  diacritics_required: true
+  final_period_optional: false
+modes:
+  - id: verb_conjugation
+    title: Verb conjugation
+    description: Practise common verbs in present, past, and future forms.
+    action: Choose verbs...
+    status: ready
+    engine: paradigm
+    vocabulary: [verb]
+    form_sets: [verb]
+    prompt:
+      title: Conjugate the verb
+      fields:
+        lemma: Infinitive
+        tense: Tense
+        subject: Subject
+  - id: noun_declension
+    title: Noun declension
+    description: Practise singular and plural noun forms across all seven Polish cases.
+    action: Choose nouns...
+    status: ready
+    engine: paradigm
+    vocabulary: [noun]
+    form_sets: [noun]
+    prompt:
+      title: Decline the noun
+      fields:
+        lemma: Noun
+        case: Case
+        number: Number
+  - id: adjective_declension
+    title: Adjective declension
+    description: Decline adjectives by case, number, and noun type.
+    action: Choose adjectives...
+    status: ready
+    engine: paradigm
+    vocabulary: [adjective, noun]
+    form_sets: [adjective, noun]
+    prompt:
+      title: Decline the adjective
+      fields:
+        adjective: Adjective
+        case: Case
+        number: Number
+        noun_class: Noun type
+  - id: preposition_phrases
+    title: Preposition phrases
+    description: Type the preposition and declined adjective–noun phrase.
+    action: Choose nouns...
+    status: ready
+    engine: governed_phrase
+    vocabulary: [preposition, adjective, noun]
+    form_sets: [adjective, noun]
+    prompt:
+      title: Decline the phrase after the preposition
+      fields:
+        preposition: Preposition
+        adjective: Adjective
+        noun: Noun
+        number: Number

@@ -1,0 +1,83 @@
+schema_version: 1
+language:
+  id: es-MX
+  display_name: Spanish (Español)
+  autonym: Español
+  locale: es-MX
+parts_of_speech:
+  verb: Verb
+  noun: Noun
+features:
+  tense:
+    present: Present
+    present_cont: Present progressive
+    simple_past: Preterite
+    imperfect_past: Imperfect
+    present_perf: Present perfect
+    pluperfect: Past perfect
+    future: Future
+    future_perf: Future perfect
+    conditional: Conditional
+    conditional_perf: Conditional perfect
+  subject:
+    1psing: yo
+    1ppl: nosotros / nosotras
+    2pfam: tú
+    2ppol: usted
+    2ppl: ustedes
+    3psing: él / ella
+    3ppl: ellos / ellas
+form_sets:
+  verb:
+    part_of_speech: verb
+    dimensions: [tense, subject]
+    groups:
+      - tense: [present, present_cont, simple_past, imperfect_past, present_perf, pluperfect, future, future_perf, conditional, conditional_perf]
+        subject: [1psing, 1ppl, 2pfam, 2ppol, 2ppl, 3psing, 3ppl]
+keyboard:
+  rows: [áéíóúüñ]
+answer:
+  unicode_normalization: NFC
+  trim_whitespace: true
+  collapse_whitespace: true
+  case_sensitive: false
+  diacritics_required: true
+  final_period_optional: false
+modes:
+  - id: verb_conjugation
+    title: Verb conjugation
+    description: Practise verb forms across people and tenses.
+    action: Choose verbs...
+    status: ready
+    engine: paradigm
+    vocabulary: [verb]
+    form_sets: [verb]
+    prompt:
+      title: Conjugate the verb
+      fields:
+        lemma: Infinitive
+        tense: Tense
+        subject: Subject
+  - id: sentence_practice
+    title: Sentence practice
+    description: Use words and grammar together in context.
+    action: Practise
+    status: planned
+    engine: sentence
+    vocabulary: [verb, noun]
+    form_sets: [verb]
+    prompt:
+      title: Translate the sentence
+      fields:
+        sentence: English sentence
+  - id: listening_speaking
+    title: Listening and speaking
+    description: Respond to spoken prompts.
+    action: Practise
+    status: planned
+    engine: audio
+    vocabulary: [verb, noun]
+    form_sets: []
+    prompt:
+      title: Listen and respond
+      fields: {}

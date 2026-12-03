@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Validate LangTrainer language-pack v1 manifests. Requires PyYAML >= 6."""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+
+ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
+LANGUAGE_ID = re.compile(r"^[a-z]{2,3}(?:-[A-Z][A-Za-z0-9]{1,7})*$")
+ENGINES = {"paradigm", "governed_phrase", "sentence", "audio"}
+STATUSES = {"ready", "planned"}
+ANSWER_FIELDS = {
+    "unicode_normalization", "trim_whitespace", "collapse_whitespace",
+    "case_sensitive", "diacritics_required", "final_period_optional",
+}
+
+
+class PackError(Exception):
+    pass
+
+
+class UniqueKeyLoader(yaml.SafeLoader):
+    pass
+
+
+def unique_mapping(loader: UniqueKeyLoader, node: yaml.MappingNode) -> dict:
+    result = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node)
+        if not isinstance(key, str):
+            raise PackError(f"line {key_node.start_mark.line + 1}: mapping keys must be strings")
+        if key in result:
+            raise PackError(f"line {key_node.start_mark.line + 1}: duplicate YAML key {key!r}")
+        result[key] = loader.construct_object(value_node)
+    return result
+
+
+UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping
+)
+
+
+def fail(path: str, message: str) -> None:
+    raise PackError(f"{path}: {message}")
+
+
+def mapping(value: object, path: str, required: set[str], optional: set[str] = frozenset()) -> dict:
+    if not isinstance(value, dict):
+        fail(path, "expected a mapping")
+    missing = required - value.keys()
+    unknown = value.keys() - required - optional
+    if missing:
+        fail(path, f"missing {', '.join(sorted(missing))}")
+    if unknown:
+        fail(path, f"unknown field(s): {', '.join(sorted(unknown))}")
+    return value
+
+
+def labeled_mapping(value: object, path: str) -> dict:
+    if not isinstance(value, dict) or not value:
+        fail(path, "expected a nonempty mapping")
+    return value
+
+
+def string(value: object, path: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        fail(path, "expected a nonempty string")
+    return value
+
+
+def identifier(value: object, path: str) -> str:
+    result = string(value, path)
+    if not ID.fullmatch(result):
+        fail(path, "use a stable lowercase ID: [a-z0-9][a-z0-9_]*")
+    return result
+
+
+def strings(value: object, path: str, *, unique: bool = True) -> list[str]:
+    if not isinstance(value, list) or not value:
+        fail(path, "expected a nonempty list")
+    result = [string(item, f"{path}[{index}]") for index, item in enumerate(value)]
+    if unique and len(result) != len(set(result)):
+        fail(path, "duplicate list value")
+    return result
+
+
+def ids(value: object, path: str) -> list[str]:
+    return [identifier(item, f"{path}[{index}]")
+            for index, item in enumerate(strings(value, path))]
+
+
+def answer_policy(value: object, path: str, *, partial: bool = False) -> None:
+    policy = mapping(value, path, set() if partial else ANSWER_FIELDS,
+                     ANSWER_FIELDS if partial else set())
+    if "unicode_normalization" in policy and policy["unicode_normalization"] != "NFC":
+        fail(f"{path}.unicode_normalization", "v1 supports NFC")
+    for key in ANSWER_FIELDS - {"unicode_normalization"}:
+        if key in policy and type(policy[key]) is not bool:
+            fail(f"{path}.{key}", "expected true or false")
+
+
+def validate(path: Path) -> tuple[str, int, int]:
+    try:
+        source = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise PackError(f"{path}: {exc}") from exc
+    if len(source) > 1_000_000:
+        raise PackError(f"{path}: manifest exceeds the 1 MB limit")
+    try:
+        pack = yaml.load(source, Loader=UniqueKeyLoader)
+    except yaml.YAMLError as exc:
+        raise PackError(f"{path}: invalid YAML: {exc}") from exc
+    root = str(path)
+    pack = mapping(pack, root, {
+        "schema_version", "language", "parts_of_speech", "features",
+        "form_sets", "modes", "keyboard", "answer",
+    })
+    if type(pack["schema_version"]) is not int or pack["schema_version"] != 1:
+        fail(f"{root}.schema_version", "expected version 1")
+
+    language = mapping(pack["language"], f"{root}.language",
+                       {"id", "display_name", "autonym", "locale"})
+    language_id = string(language["id"], f"{root}.language.id")
+    if not LANGUAGE_ID.fullmatch(language_id):
+        fail(f"{root}.language.id", "expected a BCP-47-style ID such as es-MX")
+    if path.parent.name != language_id:
+        fail(f"{root}.language.id", "must match the pack directory name")
+    for key in ("display_name", "autonym", "locale"):
+        string(language[key], f"{root}.language.{key}")
+    if not LANGUAGE_ID.fullmatch(language["locale"]):
+        fail(f"{root}.language.locale", "expected a BCP-47-style locale")
+
+    parts = labeled_mapping(pack["parts_of_speech"], f"{root}.parts_of_speech")
+    for part, label in parts.items():
+        identifier(part, f"{root}.parts_of_speech")
+        string(label, f"{root}.parts_of_speech.{part}")
+
+    features = labeled_mapping(pack["features"], f"{root}.features")
+    for axis, values in features.items():
+        identifier(axis, f"{root}.features")
+        value_map = labeled_mapping(values, f"{root}.features.{axis}")
+        for value_id, label in value_map.items():
+            identifier(value_id, f"{root}.features.{axis}")
+            string(label, f"{root}.features.{axis}.{value_id}")
+
+    keyboard = mapping(pack["keyboard"], f"{root}.keyboard", {"rows"})
+    strings(keyboard["rows"], f"{root}.keyboard.rows", unique=False)
+    answer_policy(pack["answer"], f"{root}.answer")
+
+    form_sets = labeled_mapping(pack["form_sets"], f"{root}.form_sets")
+    slots: set[str] = set()
+    for set_id, definition in form_sets.items():
+        identifier(set_id, f"{root}.form_sets")
+        where = f"{root}.form_sets.{set_id}"
+        definition = mapping(definition, where, {"part_of_speech", "dimensions", "groups"})
+        part = identifier(definition["part_of_speech"], f"{where}.part_of_speech")
+        if part not in parts:
+            fail(f"{where}.part_of_speech", "unknown word type")
+        dimensions = ids(definition["dimensions"], f"{where}.dimensions")
+        if len(dimensions) != len(set(dimensions)):
+            fail(f"{where}.dimensions", "duplicate dimension")
+        for axis in dimensions:
+            if axis not in features:
+                fail(f"{where}.dimensions", f"unknown feature {axis!r}")
+        groups = definition["groups"]
+        if not isinstance(groups, list) or not groups:
+            fail(f"{where}.groups", "expected at least one group")
+        for index, raw_group in enumerate(groups):
+            group_path = f"{where}.groups[{index}]"
+            group = mapping(raw_group, group_path, set(dimensions))
+            values_by_axis = []
+            for axis in dimensions:
+                choices = ids(group[axis], f"{group_path}.{axis}")
+                for choice in choices:
+                    if choice not in features[axis]:
+                        fail(f"{group_path}.{axis}", f"unknown {axis} value {choice!r}")
+                values_by_axis.append(choices)
+            for combination in itertools.product(*values_by_axis):
+                slot_id = ".".join((set_id, *combination))
+                if slot_id in slots:
+                    fail(group_path, f"duplicate generated form slot {slot_id!r}")
+                slots.add(slot_id)
+                if len(slots) > 10_000:
+                    fail(where, "too many form slots (maximum 10,000)")
+
+    modes = pack["modes"]
+    if not isinstance(modes, list) or not modes:
+        fail(f"{root}.modes", "expected at least one mode")
+    mode_ids: set[str] = set()
+    for index, raw_mode in enumerate(modes):
+        where = f"{root}.modes[{index}]"
+        mode = mapping(raw_mode, where, {
+            "id", "title", "description", "action", "status", "engine",
+            "vocabulary", "form_sets", "prompt",
+        }, {"answer"})
+        mode_id = identifier(mode["id"], f"{where}.id")
+        if mode_id in mode_ids:
+            fail(f"{where}.id", f"duplicate mode ID {mode_id!r}")
+        mode_ids.add(mode_id)
+        for key in ("title", "description", "action"):
+            string(mode[key], f"{where}.{key}")
+        status = string(mode["status"], f"{where}.status")
+        engine = string(mode["engine"], f"{where}.engine")
+        if status not in STATUSES:
+            fail(f"{where}.status", f"expected one of {', '.join(sorted(STATUSES))}")
+        if engine not in ENGINES:
+            fail(f"{where}.engine", f"expected one of {', '.join(sorted(ENGINES))}")
+        for key, valid in (("vocabulary", parts), ("form_sets", form_sets)):
+            values = mode[key]
+            if not isinstance(values, list):
+                fail(f"{where}.{key}", "expected a list")
+            for value in values:
+                identifier(value, f"{where}.{key}")
+                if value not in valid:
+                    fail(f"{where}.{key}", f"unknown reference {value!r}")
+            if len(values) != len(set(values)):
+                fail(f"{where}.{key}", "duplicate reference")
+        for set_id in mode["form_sets"]:
+            if form_sets[set_id]["part_of_speech"] not in mode["vocabulary"]:
+                fail(f"{where}.form_sets", f"{set_id!r} needs its word type in vocabulary")
+        if status == "ready" and engine == "paradigm" and not mode["form_sets"]:
+            fail(f"{where}.form_sets", "a ready paradigm mode needs form slots")
+        if status == "ready" and engine == "governed_phrase" and len(mode["vocabulary"]) < 2:
+            fail(f"{where}.vocabulary", "a ready phrase mode needs at least two word types")
+        prompt = mapping(mode["prompt"], f"{where}.prompt", {"title", "fields"})
+        string(prompt["title"], f"{where}.prompt.title")
+        field_map = prompt["fields"]
+        if not isinstance(field_map, dict):
+            fail(f"{where}.prompt.fields", "expected a mapping of field IDs to labels")
+        for field_id, label in field_map.items():
+            identifier(field_id, f"{where}.prompt.fields")
+            string(label, f"{where}.prompt.fields.{field_id}")
+            if field_id not in features and field_id not in parts and field_id not in {
+                "lemma", "meaning", "sentence", "preposition",
+            }:
+                fail(f"{where}.prompt.fields.{field_id}", "unknown prompt field")
+        if "answer" in mode:
+            answer_policy(mode["answer"], f"{where}.answer", partial=True)
+
+    return language_id, len(modes), len(slots)
+
+
+def candidates(arguments: list[str]) -> list[Path]:
+    paths = [Path(argument) for argument in arguments] if arguments else [
+        Path(__file__).resolve().parents[1] / "language-packs"
+    ]
+    result = []
+    for path in paths:
+        if path.is_dir():
+            result.extend(sorted(path.glob("*/pack.yaml")))
+        else:
+            result.append(path)
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packs", nargs="*", help="Pack YAML files or parent directories")
+    args = parser.parse_args(argv)
+    files = candidates(args.packs)
+    if not files:
+        print("No pack.yaml files found.", file=sys.stderr)
+        return 1
+    errors = 0
+    language_ids: set[str] = set()
+    for path in files:
+        try:
+            language_id, modes, slots = validate(path)
+            if language_id in language_ids:
+                raise PackError(f"{path}: duplicate language ID {language_id!r}")
+            language_ids.add(language_id)
+            print(f"OK {language_id}: {modes} modes, {slots} form slots")
+        except PackError as exc:
+            errors += 1
+            print(f"ERROR {exc}", file=sys.stderr)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

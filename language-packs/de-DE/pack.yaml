@@ -1,0 +1,197 @@
+schema_version: 1
+language:
+  id: de-DE
+  display_name: German (Deutsch)
+  autonym: Deutsch
+  locale: de-DE
+parts_of_speech:
+  verb: Verb
+  noun: Noun
+  pronoun: Pronoun
+  adjective: Adjective
+  preposition: Preposition
+features:
+  tense:
+    present: Present (Präsens)
+    future: Future I (Futur I)
+    simple_past: Simple past (Präteritum)
+    pres_perf: Perfect (Perfekt)
+  subject:
+    1psing: ich
+    1ppl: wir
+    2pfam: du
+    2pfampl: ihr
+    2ppol: Sie (formal singular)
+    2ppolpl: Sie (formal plural)
+    3psing: er / sie / es
+    3ppl: sie (plural)
+  case:
+    nominative: Nominative
+    accusative: Accusative
+    dative: Dative
+    genitive: Genitive
+  number:
+    singular: Singular
+    plural: Plural
+  pronoun_use:
+    before: Before a noun
+    alone: Standalone (replaces the noun)
+  referent:
+    m: Masculine singular
+    f: Feminine singular
+    n: Neuter singular
+    pl: Plural
+  article_pattern:
+    definite: Definite article (weak)
+    mixed: Ein / kein / possessive (mixed)
+    none: No article (strong)
+form_sets:
+  verb:
+    part_of_speech: verb
+    dimensions: [tense, subject]
+    groups:
+      - tense: [present, future, simple_past, pres_perf]
+        subject: [1psing, 1ppl, 2pfam, 2pfampl, 2ppol, 2ppolpl, 3psing, 3ppl]
+  noun:
+    part_of_speech: noun
+    dimensions: [number, case]
+    groups:
+      - number: [singular, plural]
+        case: [nominative, accusative, dative, genitive]
+  personal_pronoun:
+    part_of_speech: pronoun
+    dimensions: [case]
+    groups:
+      - case: [nominative, accusative, dative, genitive]
+  possessive_pronoun:
+    part_of_speech: pronoun
+    dimensions: [pronoun_use, referent, case]
+    groups:
+      - pronoun_use: [before, alone]
+        referent: [m, f, n, pl]
+        case: [nominative, accusative, dative, genitive]
+  adjective:
+    part_of_speech: adjective
+    dimensions: [article_pattern, case, referent]
+    groups:
+      - article_pattern: [definite, mixed, none]
+        case: [nominative, accusative, dative, genitive]
+        referent: [m, f, n, pl]
+keyboard:
+  rows: [äöüÄÖÜß]
+answer:
+  unicode_normalization: NFC
+  trim_whitespace: true
+  collapse_whitespace: true
+  case_sensitive: false
+  diacritics_required: true
+  final_period_optional: false
+modes:
+  - id: verb_conjugation
+    title: Verb conjugation
+    description: Practise common and separable verbs across people and tenses.
+    action: Choose verbs...
+    status: ready
+    engine: paradigm
+    vocabulary: [verb]
+    form_sets: [verb]
+    prompt:
+      title: Conjugate the verb
+      fields:
+        lemma: Infinitive
+        tense: Tense
+        subject: Subject
+  - id: noun_declension
+    title: Noun declension
+    description: Practise articles and noun forms in every case and number.
+    action: Choose nouns...
+    status: ready
+    engine: paradigm
+    vocabulary: [noun]
+    form_sets: [noun]
+    prompt:
+      title: Decline the article and noun
+      fields:
+        lemma: Noun
+        case: Case
+        number: Number
+    answer:
+      case_sensitive: true
+  - id: pronoun_declension
+    title: Pronoun declension
+    description: Practise personal and possessive pronouns in all four cases.
+    action: Choose pronouns...
+    status: ready
+    engine: paradigm
+    vocabulary: [pronoun]
+    form_sets: [personal_pronoun, possessive_pronoun]
+    prompt:
+      title: Decline the pronoun
+      fields:
+        lemma: Pronoun
+        case: Case
+        pronoun_use: Use
+        referent: Referent
+    answer:
+      case_sensitive: true
+  - id: adjective_endings
+    title: Adjective endings
+    description: Practise endings after articles and without an article.
+    action: Choose adjectives...
+    status: ready
+    engine: paradigm
+    vocabulary: [adjective, noun]
+    form_sets: [adjective, noun]
+    prompt:
+      title: Decline the adjective
+      fields:
+        adjective: Adjective
+        article_pattern: Article pattern
+        case: Case
+        referent: Noun type
+    answer:
+      case_sensitive: true
+  - id: prepositions
+    title: Prepositions
+    description: Type the preposition and declined article, adjective, and noun.
+    action: Choose nouns...
+    status: ready
+    engine: governed_phrase
+    vocabulary: [preposition, noun, adjective]
+    form_sets: [noun, adjective]
+    prompt:
+      title: Decline the phrase after the preposition
+      fields:
+        preposition: Preposition
+        noun: Noun
+        adjective: Adjective
+        number: Number
+        article_pattern: Article pattern
+    answer:
+      case_sensitive: true
+  - id: sentence_construction
+    title: Sentence Construction
+    description: Translate English sentences with one grammar focus at a time.
+    action: Choose focus...
+    status: ready
+    engine: sentence
+    vocabulary: [verb, noun, pronoun, adjective]
+    form_sets: [verb, noun, personal_pronoun, possessive_pronoun, adjective]
+    prompt:
+      title: Translate the sentence
+      fields:
+        sentence: English sentence
+    answer:
+      case_sensitive: true
+      final_period_optional: true
+  - id: listening_speaking
+    title: Listening and speaking
+    description: Respond to spoken prompts.
+    action: Practise
+    status: planned
+    engine: audio
+    vocabulary: [verb, noun]
+    form_sets: []
+    prompt:
+      title: Listen and respond
+      fields: {}

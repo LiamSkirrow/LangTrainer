@@ -1,0 +1,126 @@
+schema_version: 1
+language:
+  id: ru-RU
+  display_name: Russian (Русский)
+  autonym: Русский
+  locale: ru-RU
+parts_of_speech:
+  verb: Verb
+  noun: Noun
+  preposition: Preposition
+features:
+  tense:
+    present: Present
+    past: Past
+    future: Future (imperfective)
+  subject:
+    1psing: я
+    2psing: ты
+    3psing: он / она / оно
+    1ppl: мы
+    2ppl: вы
+    3ppl: они
+    1psing_m: я (male speaker)
+    1psing_f: я (female speaker)
+    2psing_m: ты (male listener)
+    2psing_f: ты (female listener)
+    3psing_m: он
+    3psing_f: она
+    3psing_n: оно
+  case:
+    nominative: Nominative
+    accusative: Accusative
+    dative: Dative
+    genitive: Genitive
+    instrumental: Instrumental
+    prepositional: Prepositional
+  number:
+    singular: Singular
+form_sets:
+  verb:
+    part_of_speech: verb
+    dimensions: [tense, subject]
+    groups:
+      - tense: [present, future]
+        subject: [1psing, 2psing, 3psing, 1ppl, 2ppl, 3ppl]
+      - tense: [past]
+        subject: [1psing_m, 1psing_f, 2psing_m, 2psing_f, 3psing_m, 3psing_f, 3psing_n, 1ppl, 2ppl, 3ppl]
+  noun:
+    part_of_speech: noun
+    dimensions: [number, case]
+    groups:
+      - number: [singular]
+        case: [nominative, accusative, dative, genitive, instrumental, prepositional]
+keyboard:
+  rows: [йцукенгшщзхъ, фывапролджэ, ячсмитьбюё]
+answer:
+  unicode_normalization: NFC
+  trim_whitespace: true
+  collapse_whitespace: true
+  case_sensitive: false
+  diacritics_required: true
+  final_period_optional: false
+modes:
+  - id: verb_conjugation
+    title: Verb conjugation
+    description: Practise verb forms across people and tenses.
+    action: Choose verbs...
+    status: ready
+    engine: paradigm
+    vocabulary: [verb]
+    form_sets: [verb]
+    prompt:
+      title: Conjugate the verb
+      fields:
+        lemma: Infinitive
+        tense: Tense
+        subject: Subject
+  - id: noun_declension
+    title: Noun declension
+    description: Practise singular noun forms across Russian cases.
+    action: Choose nouns...
+    status: ready
+    engine: paradigm
+    vocabulary: [noun]
+    form_sets: [noun]
+    prompt:
+      title: Decline the noun
+      fields:
+        lemma: Noun
+        case: Case
+  - id: prepositions
+    title: Prepositions
+    description: Type the preposition and noun in the required case.
+    action: Choose nouns...
+    status: ready
+    engine: governed_phrase
+    vocabulary: [preposition, noun]
+    form_sets: [noun]
+    prompt:
+      title: Decline the noun after the preposition
+      fields:
+        preposition: Preposition
+        noun: Noun
+  - id: sentence_practice
+    title: Sentence practice
+    description: Use words and grammar together in context.
+    action: Practise
+    status: planned
+    engine: sentence
+    vocabulary: [verb, noun]
+    form_sets: [verb, noun]
+    prompt:
+      title: Translate the sentence
+      fields:
+        sentence: English sentence
+  - id: listening_speaking
+    title: Listening and speaking
+    description: Respond to spoken prompts.
+    action: Practise
+    status: planned
+    engine: audio
+    vocabulary: [verb, noun]
+    form_sets: []
+    prompt:
+      title: Listen and respond
+      fields: {}
