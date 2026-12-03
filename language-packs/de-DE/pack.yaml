@@ -4,6 +4,7 @@ language:
   display_name: German (Deutsch)
   autonym: Deutsch
   locale: de-DE
+  sort_order: 30
 parts_of_speech:
   verb: Verb
   noun: Noun

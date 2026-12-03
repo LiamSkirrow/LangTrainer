@@ -1,54 +1,9 @@
 #include "pronoundata.h"
-#include "customvocab.h"
+#include "vocabstore.h"
 
-#include <QFile>
-#include <QSet>
+#include <QJsonArray>
 
 namespace {
-
-int indentation(const QString &line)
-{
-    int spaces = 0;
-    while (spaces < line.size() && line.at(spaces) == QLatin1Char(' '))
-        ++spaces;
-    return spaces;
-}
-
-QString unquote(QString value)
-{
-    value = value.trimmed();
-    if (value.size() >= 2 &&
-        ((value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"'))) ||
-         (value.startsWith(QLatin1Char('\'')) && value.endsWith(QLatin1Char('\''))))) {
-        value = value.mid(1, value.size() - 2);
-    }
-    return value;
-}
-
-QStringList inlineList(const QString &value)
-{
-    const int first = value.indexOf(QLatin1Char('['));
-    const int last = value.indexOf(QLatin1Char(']'));
-    if (first < 0 || last <= first)
-        return {};
-    QStringList result;
-    for (const QString &part : value.mid(first + 1, last - first - 1)
-                                   .split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        result.append(unquote(part));
-    }
-    return result;
-}
-
-bool readResource(const QString &path, QStringList &lines, QString &error)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        error = QStringLiteral("Could not open %1. Rebuild the project to include the YAML files.").arg(path);
-        return false;
-    }
-    lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
-    return true;
-}
 
 QString formKey(const QString &kind, const QString &caseKey,
                 const QString &use, const QString &referent)
@@ -73,112 +28,64 @@ QString PronounCatalog::displayName(const QString &pronoun) const
 
 bool loadGermanPronounCatalog(PronounCatalog &catalog, QString &error)
 {
-    QStringList lines;
-    if (!readResource(QStringLiteral(":/data/language.yaml"), lines, error))
-        return false;
-
+    QJsonObject pack;
+    if (!VocabularyStore::definition(QStringLiteral("German"), pack, error)) return false;
+    const QJsonObject formSet = pack.value(QStringLiteral("form_sets")).toObject()
+                                   .value(QStringLiteral("personal_pronoun")).toObject();
     PronounCatalog loaded;
-    bool inGerman = false;
-    QString field;
-    for (const QString &line : lines) {
-        const QString content = line.trimmed();
-        if (content.isEmpty() || content.startsWith(QLatin1Char('#')))
-            continue;
-        const int depth = indentation(line);
-        if (depth == 2 && content.endsWith(QLatin1Char(':'))) {
-            inGerman = content == QLatin1String("German:");
-            field.clear();
-            continue;
+    for (const QJsonValue &groupValue : formSet.value(QStringLiteral("groups")).toArray())
+        for (const QJsonValue &caseValue : groupValue.toObject().value(QStringLiteral("case")).toArray()) {
+            const QString caseKey = caseValue.toString();
+            if (!loaded.cases.contains(caseKey)) loaded.cases.append(caseKey);
         }
-        if (!inGerman)
-            continue;
-        if (depth == 4 && content.endsWith(QLatin1Char(':'))) {
-            field = content.left(content.size() - 1);
-            continue;
-        }
-        if (depth != 6)
-            continue;
-        if (field == QLatin1String("Pronouns") && content.startsWith(QLatin1String("- "))) {
-            loaded.pronouns.append(unquote(content.mid(2)));
-            continue;
-        }
-        if (!field.startsWith(QLatin1String("Pronouns-")))
-            continue;
-        const int separator = content.indexOf(QLatin1Char(':'));
-        if (separator <= 0)
-            continue;
-        const QString key = content.left(separator).trimmed();
-        const QString value = unquote(content.mid(separator + 1));
-        if (field == QLatin1String("Pronouns-kind"))
-            loaded.kind.insert(key, value);
-        else if (field == QLatin1String("Pronouns-lemma"))
-            loaded.lemma.insert(key, value);
-        else if (field == QLatin1String("Pronouns-en"))
-            loaded.english.insert(key, value);
-        else {
-            QStringList variants;
-            for (const QString &form : value.split(QLatin1Char('|'), Qt::SkipEmptyParts))
-                variants.append(form.trimmed());
-            loaded.forms[field.mid(9)].insert(key, variants);
-        }
-    }
-
-    if (!readResource(QStringLiteral(":/data/spec.yaml"), lines, error))
+    QVector<VocabEntry> words;
+    if (!VocabularyStore::load(QStringLiteral("German"), QStringLiteral("pronoun"), words, error))
         return false;
-    inGerman = false;
-    for (const QString &line : lines) {
-        const QString content = line.trimmed();
-        if (content.isEmpty() || content.startsWith(QLatin1Char('#')))
-            continue;
-        const int depth = indentation(line);
-        if (depth == 2 && content.endsWith(QLatin1Char(':'))) {
-            inGerman = content == QLatin1String("German:");
-            continue;
-        }
-        if (!inGerman || depth != 4)
-            continue;
-        const int separator = content.indexOf(QLatin1Char(':'));
-        if (separator > 0 && content.left(separator) == QLatin1String("cases"))
-            loaded.cases = inlineList(content.mid(separator + 1));
-    }
-
-    if (loaded.pronouns.isEmpty() || loaded.cases.isEmpty()) {
-        error = QStringLiteral("The German pronoun list or case spec is empty.");
+    if (words.isEmpty() || loaded.cases.isEmpty()) {
+        error = QStringLiteral("The German pronoun list or cases are empty.");
         return false;
     }
-    QSet<QString> seen;
-    for (const QString &pronoun : loaded.pronouns) {
-        const QString kind = loaded.kind.value(pronoun);
-        if (seen.contains(pronoun) || loaded.lemma.value(pronoun).isEmpty() ||
-            loaded.english.value(pronoun).isEmpty() ||
+    for (const VocabEntry &word : words) {
+        const QString kind = word.features.value(QStringLiteral("kind")).toString();
+        if (word.lemma.isEmpty() || word.english.isEmpty() ||
             (kind != QLatin1String("personal") && kind != QLatin1String("possessive"))) {
-            error = QStringLiteral("Invalid or duplicate German pronoun entry: %1.").arg(pronoun);
+            error = QStringLiteral("Invalid German pronoun: %1.").arg(word.key);
             return false;
         }
-        seen.insert(pronoun);
+        loaded.pronouns.append(word.key);
+        loaded.kind.insert(word.key, kind);
+        loaded.lemma.insert(word.key, word.lemma);
+        loaded.english.insert(word.key, word.english);
         for (const QString &caseKey : loaded.cases) {
             if (kind == QLatin1String("personal")) {
-                if (loaded.answers(pronoun, caseKey).isEmpty()) {
-                    error = QStringLiteral("Missing personal %1 form for %2.").arg(caseKey, pronoun);
+                const QString slot = QStringLiteral("personal_pronoun.%1").arg(caseKey);
+                const QStringList answers = word.forms.value(slot);
+                if (answers.isEmpty()) {
+                    error = QStringLiteral("Missing %1 for %2.").arg(slot, word.key);
                     return false;
                 }
+                loaded.forms[QStringLiteral("personal-%1").arg(caseKey)]
+                    .insert(word.key, answers);
             } else {
-                for (const QString &use : {QStringLiteral("before"), QStringLiteral("alone")}) {
+                for (const QString &use : {QStringLiteral("before"), QStringLiteral("alone")})
                     for (const QString &referent : {QStringLiteral("m"), QStringLiteral("f"),
                                                     QStringLiteral("n"), QStringLiteral("pl")}) {
-                        if (loaded.answers(pronoun, caseKey, use, referent).isEmpty()) {
-                            error = QStringLiteral("Missing %1 %2 %3 form for %4.")
-                                        .arg(use, referent, caseKey, pronoun);
+                        const QString slot = QStringLiteral("possessive_pronoun.%1.%2.%3")
+                                                 .arg(use, referent, caseKey);
+                        const QStringList answers = word.forms.value(slot);
+                        if (answers.isEmpty()) {
+                            error = QStringLiteral("Missing %1 for %2.").arg(slot, word.key);
                             return false;
                         }
+                        loaded.forms[QStringLiteral("%1-%2-%3").arg(use, referent, caseKey)]
+                            .insert(word.key, answers);
                     }
-                }
             }
         }
     }
     catalog = loaded;
     error.clear();
-    return CustomVocabulary::append(catalog, error);
+    return true;
 }
 
 QString pronounUseName(const QString &use)

@@ -4,6 +4,7 @@ language:
   display_name: Polish (Polski)
   autonym: Polski
   locale: pl-PL
+  sort_order: 40
 parts_of_speech:
   verb: Verb
   noun: Noun

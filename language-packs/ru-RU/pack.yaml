@@ -4,6 +4,7 @@ language:
   display_name: Russian (Русский)
   autonym: Русский
   locale: ru-RU
+  sort_order: 20
 parts_of_speech:
   verb: Verb
   noun: Noun

@@ -4,9 +4,11 @@ language:
   display_name: Spanish (Español)
   autonym: Español
   locale: es-MX
+  sort_order: 10
 parts_of_speech:
   verb: Verb
   noun: Noun
+  preposition: Preposition
 features:
   tense:
     present: Present

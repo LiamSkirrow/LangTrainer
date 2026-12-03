@@ -25,24 +25,29 @@
 #include "fluency.h"
 #include "addworddialog.h"
 #include "customvocab.h"
+#include "packdata.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QDebug>
 #include <QComboBox>
 #include <QFont>
+#include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSet>
 #include <QSettings>
 #include <QSqlDatabase>
@@ -80,6 +85,8 @@ class MainWindow : public QMainWindow {
 public:
     MainWindow()
     {
+        const PackDiscovery discovery = discoverLanguagePacks();
+        packs_ = discovery.packs;
         setWindowTitle("LangTrainer");
         resize(800, 660);
         setMinimumSize(650, 560);
@@ -102,11 +109,10 @@ public:
         languageLayout->addWidget(new QLabel("Language:"));
 
         auto *languagePicker = new QComboBox;
+        languagePicker->setObjectName(QStringLiteral("languagePicker"));
         languagePicker->addItem("Select a language...");
-        languagePicker->addItem("Spanish (Español)", QStringLiteral("Spanish"));
-        languagePicker->addItem("Russian (Русский)", QStringLiteral("Russian"));
-        languagePicker->addItem("German (Deutsch)", QStringLiteral("German"));
-        languagePicker->addItem("Polish (Polski)", QStringLiteral("Polish"));
+        for (const LanguagePack &pack : packs_)
+            languagePicker->addItem(pack.displayName, pack.id);
         languagePicker->setMinimumWidth(220);
 
         // A dedicated popup view and palette keep the choices readable on dark themes.
@@ -151,169 +157,161 @@ public:
             trackingWarning->setWordWrap(true);
             layout->addWidget(trackingWarning);
         }
+        if (!discovery.errors.isEmpty()) {
+            auto *packWarning = new QLabel(QStringLiteral("Some language packs could not be loaded:\n%1")
+                .arg(discovery.errors.join(QLatin1Char('\n'))));
+            packWarning->setWordWrap(true);
+            layout->addWidget(packWarning);
+        }
 
-        auto *selectionHint = new QLabel("Select a language to see its practice modes.");
+        auto *selectionHint = new QLabel(packs_.isEmpty()
+            ? QStringLiteral("No valid language packs were found. See the pack contract for installation paths.")
+            : QStringLiteral("Select a language to see its practice modes."));
         auto *hintRow = new QHBoxLayout;
         hintRow->addWidget(selectionHint);
         hintRow->addStretch();
         auto *addWordButton = new QPushButton(QStringLiteral("Add word..."));
         hintRow->addWidget(addWordButton);
         layout->addLayout(hintRow);
+        addWordButton->setEnabled(!packs_.isEmpty());
         connect(addWordButton, &QPushButton::clicked, this, [this, languagePicker] {
-            AddWordDialog dialog(languagePicker->currentData().toString(), this);
+            AddWordDialog dialog(legacyLanguage(languagePicker->currentData().toString()), this);
             dialog.exec();
         });
 
-        auto *spanishGroup = createSpanishPracticeGroup();
-        auto *russianGroup = createRussianPracticeGroup();
-        auto *germanGroup = createGermanPracticeGroup();
-        auto *polishGroup = createPolishPracticeGroup();
-        spanishGroup->hide();
-        russianGroup->hide();
-        germanGroup->hide();
-        polishGroup->hide();
-        layout->addWidget(spanishGroup);
-        layout->addWidget(russianGroup);
-        layout->addWidget(germanGroup);
-        layout->addWidget(polishGroup);
-        layout->addStretch();
+        auto *practiceHolder = new QWidget;
+        auto *practiceLayout = new QVBoxLayout(practiceHolder);
+        practiceLayout->setContentsMargins(0, 0, 0, 0);
+        auto *practiceScroll = new QScrollArea;
+        practiceScroll->setFrameShape(QFrame::NoFrame);
+        practiceScroll->setWidgetResizable(true);
+        practiceScroll->setWidget(practiceHolder);
+        layout->addWidget(practiceScroll, 1);
         setCentralWidget(central);
 
         connect(languagePicker, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [languagePicker, spanishGroup, russianGroup, germanGroup, polishGroup, selectionHint](int) {
-                    const QString language = languagePicker->currentData().toString();
-                    spanishGroup->setVisible(language == QLatin1String("Spanish"));
-                    russianGroup->setVisible(language == QLatin1String("Russian"));
-                    germanGroup->setVisible(language == QLatin1String("German"));
-                    polishGroup->setVisible(language == QLatin1String("Polish"));
-                    selectionHint->setText(language.isEmpty()
-                        ? "Select a language to see its practice modes."
-                        : QStringLiteral("%1 is selected. Choose a practice mode below.")
-                              .arg(language));
+                this, [this, languagePicker, practiceLayout, selectionHint, addWordButton](int index) {
+                    while (QLayoutItem *item = practiceLayout->takeAt(0)) {
+                        delete item->widget();
+                        delete item;
+                    }
+                    if (index <= 0 || index > packs_.size()) {
+                        selectionHint->setText(QStringLiteral("Select a language to see its practice modes."));
+                        addWordButton->setEnabled(!packs_.isEmpty());
+                        return;
+                    }
+                    LanguagePack pack;
+                    QString error;
+                    if (!loadLanguagePack(packs_.at(index - 1).filePath, pack, error)) {
+                        selectionHint->setText(QStringLiteral("Cannot load this language pack: %1").arg(error));
+                        addWordButton->setEnabled(false);
+                        return;
+                    }
+                    languagePicker->setItemText(index, pack.displayName);
+                    practiceLayout->addWidget(createPracticeGroup(pack));
+                    practiceLayout->addStretch();
+                    selectionHint->setText(QStringLiteral("%1 is selected. Choose a practice mode below.")
+                                               .arg(pack.displayName));
+                    addWordButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
                 });
     }
 
 private:
     FluencyStore fluency_;
+    QVector<LanguagePack> packs_;
 
-    QGroupBox *createSpanishPracticeGroup()
+    static QString legacyLanguage(const QString &packId)
     {
-        auto *group = new QGroupBox("Spanish practice modes");
+        if (packId == QLatin1String("es-MX")) return QStringLiteral("Spanish");
+        if (packId == QLatin1String("ru-RU")) return QStringLiteral("Russian");
+        if (packId == QLatin1String("de-DE")) return QStringLiteral("German");
+        if (packId == QLatin1String("pl-PL")) return QStringLiteral("Polish");
+        return {};
+    }
+
+    static bool supportsLegacyMode(const QString &packId, const QString &modeId)
+    {
+        if (modeId == QLatin1String("verb_conjugation"))
+            return !legacyLanguage(packId).isEmpty();
+        if (modeId == QLatin1String("noun_declension") ||
+            modeId == QLatin1String("prepositions"))
+            return packId == QLatin1String("ru-RU") || packId == QLatin1String("de-DE") ||
+                   packId == QLatin1String("pl-PL");
+        if (packId == QLatin1String("de-DE"))
+            return QStringList{QStringLiteral("pronoun_declension"),
+                               QStringLiteral("adjective_endings"),
+                               QStringLiteral("sentence_construction")}.contains(modeId);
+        if (packId == QLatin1String("pl-PL"))
+            return QStringList{QStringLiteral("adjective_declension"),
+                               QStringLiteral("preposition_phrases")}.contains(modeId);
+        return false;
+    }
+
+    QGroupBox *createPracticeGroup(const LanguagePack &pack)
+    {
+        auto *group = new QGroupBox(QStringLiteral("%1 practice modes").arg(pack.displayName));
+        group->setObjectName(QStringLiteral("practiceGroup"));
         auto *grid = new QGridLayout(group);
         grid->setHorizontalSpacing(18);
         grid->setVerticalSpacing(13);
         grid->setColumnStretch(1, 1);
-
-        auto *verbButton = addPracticeRow(grid, 0, "Verb conjugation",
-            "Practise verb forms across people and tenses.", "Choose verbs...", true);
-        connect(verbButton, &QPushButton::clicked, this, [this] { startVerbPractice(QStringLiteral("Spanish")); });
-        addPracticeRow(grid, 1, "Sentence practice",
-            "Use words and grammar together in context.", "Practise", false);
-        addPracticeRow(grid, 2, "Listening and speaking",
-            "Respond to spoken prompts.", "Practise", false);
+        for (int row = 0; row < pack.modes.size(); ++row) {
+            const PackMode &mode = pack.modes.at(row);
+            const bool supported = supportsLegacyMode(pack.id, mode.id);
+            auto *button = addPracticeRow(grid, row, mode.title, mode.description,
+                                          mode.action,
+                                          mode.status == QLatin1String("ready") && supported);
+            if (mode.status == QLatin1String("ready") && !supported)
+                button->setToolTip(QStringLiteral("This mode needs the generic drill engine from a later refactor stage."));
+            connect(button, &QPushButton::clicked, this,
+                    [this, packId = pack.id, modeId = mode.id] { startPackMode(packId, modeId); });
+        }
         return group;
     }
 
-    QGroupBox *createRussianPracticeGroup()
+    void startPackMode(const QString &packId, const QString &modeId)
     {
-        auto *group = new QGroupBox("Russian practice modes");
-        auto *grid = new QGridLayout(group);
-        grid->setHorizontalSpacing(18);
-        grid->setVerticalSpacing(13);
-        grid->setColumnStretch(1, 1);
-
-        auto *verbButton = addPracticeRow(grid, 0, "Verb conjugation",
-            "Practise verb forms across people and tenses.", "Choose verbs...", true);
-        connect(verbButton, &QPushButton::clicked, this, [this] { startVerbPractice(QStringLiteral("Russian")); });
-        auto *nounButton = addPracticeRow(grid, 1, "Noun declension",
-            "Practise singular noun forms across Russian cases.", "Choose nouns...", true);
-        connect(nounButton, &QPushButton::clicked, this, [this] { startNounPractice(QStringLiteral("Russian")); });
-        auto *prepositionButton = addPracticeRow(grid, 2, "Prepositions",
-            "Type the preposition and noun in the required case.", "Choose nouns...", true);
-        connect(prepositionButton, &QPushButton::clicked, this, [this] { startPrepositionPractice(QStringLiteral("Russian")); });
-        addPracticeRow(grid, 3, "Sentence practice",
-            "Use words and grammar together in context.", "Practise", false);
-        addPracticeRow(grid, 4, "Listening and speaking",
-            "Respond to spoken prompts.", "Practise", false);
-        return group;
+        const QString language = legacyLanguage(packId);
+        if (language.isEmpty()) return;
+        if (modeId == QLatin1String("verb_conjugation")) startVerbPractice(language);
+        else if (modeId == QLatin1String("noun_declension")) startNounPractice(language);
+        else if (modeId == QLatin1String("prepositions")) {
+            if (packId == QLatin1String("de-DE")) startGermanPrepositionPractice();
+            else startPrepositionPractice(language);
+        } else if (packId == QLatin1String("de-DE")) {
+            if (modeId == QLatin1String("pronoun_declension")) startPronounPractice();
+            else if (modeId == QLatin1String("adjective_endings")) startAdjectivePractice();
+            else if (modeId == QLatin1String("sentence_construction")) startGermanSentencePractice();
+        } else if (packId == QLatin1String("pl-PL")) {
+            if (modeId == QLatin1String("adjective_declension")) startPolishAdjectivePractice();
+            else if (modeId == QLatin1String("preposition_phrases")) startPolishPrepositionPractice();
+        }
     }
 
-    QGroupBox *createGermanPracticeGroup()
+    void startGermanSentencePractice()
     {
-        auto *group = new QGroupBox("German practice modes");
-        auto *grid = new QGridLayout(group);
-        grid->setHorizontalSpacing(18);
-        grid->setVerticalSpacing(13);
-        grid->setColumnStretch(1, 1);
-
-        auto *verbButton = addPracticeRow(grid, 0, "Verb conjugation",
-            "Practise common and separable verbs across people and tenses.", "Choose verbs...", true);
-        connect(verbButton, &QPushButton::clicked, this, [this] { startVerbPractice(QStringLiteral("German")); });
-        auto *nounButton = addPracticeRow(grid, 1, "Noun declension",
-            "Practise articles and noun forms in every case and number.", "Choose nouns...", true);
-        connect(nounButton, &QPushButton::clicked, this, [this] { startNounPractice(QStringLiteral("German")); });
-        auto *pronounButton = addPracticeRow(grid, 2, "Pronoun declension",
-            "Practise personal and possessive pronouns in all four cases.", "Choose pronouns...", true);
-        connect(pronounButton, &QPushButton::clicked, this, [this] { startPronounPractice(); });
-        auto *adjectiveButton = addPracticeRow(grid, 3, "Adjective endings",
-            "Practise endings after articles and without an article.", "Choose adjectives...", true);
-        connect(adjectiveButton, &QPushButton::clicked, this, [this] { startAdjectivePractice(); });
-        auto *prepositionButton = addPracticeRow(grid, 4, "Prepositions",
-            "Type the preposition and declined article, adjective, and noun.", "Choose nouns...", true);
-        connect(prepositionButton, &QPushButton::clicked, this, [this] { startGermanPrepositionPractice(); });
-        auto *sentenceButton = addPracticeRow(grid, 5, "Sentence Construction",
-            "Translate English sentences with one grammar focus at a time.",
-            "Choose focus...", true);
-        connect(sentenceButton, &QPushButton::clicked, this, [this] {
-            GermanSentenceCatalog catalog;
-            QString error;
-            if (!loadGermanSentenceCatalog(catalog, error)) {
-                QMessageBox::critical(this, "Sentence data error", error);
-                return;
-            }
-            VerbCatalog verbs;
-            AdjectiveCatalog adjectives;
-            if (!loadVerbCatalog(QStringLiteral("German"), verbs, error) ||
-                !loadGermanAdjectiveCatalog(adjectives, error)) {
-                QMessageBox::critical(this, "Sentence data error", error);
-                return;
-            }
-            QHash<QString, QVector<GermanSentenceCard>> generated;
-            if (!generateGermanMainClauseDecks(verbs, adjectives, generated, error)) {
-                QMessageBox::critical(this, "Sentence data error", error);
-                return;
-            }
-            SentenceConstructionDialog options(catalog, generated, this);
-            if (options.exec() != QDialog::Accepted) return;
-            SentenceExerciseDialog exercise(options.sessionCards(), this);
-            exercise.exec();
-        });
-        addPracticeRow(grid, 6, "Listening and speaking",
-            "Respond to spoken prompts.", "Practise", false);
-        return group;
-    }
-
-    QGroupBox *createPolishPracticeGroup()
-    {
-        auto *group = new QGroupBox("Polish practice modes");
-        auto *grid = new QGridLayout(group);
-        grid->setHorizontalSpacing(18);
-        grid->setVerticalSpacing(13);
-        grid->setColumnStretch(1, 1);
-
-        auto *verbButton = addPracticeRow(grid, 0, "Verb conjugation",
-            "Practise common verbs in present, past, and future forms.", "Choose verbs...", true);
-        connect(verbButton, &QPushButton::clicked, this, [this] { startVerbPractice(QStringLiteral("Polish")); });
-        auto *nounButton = addPracticeRow(grid, 1, "Noun declension",
-            "Practise singular and plural noun forms across all seven Polish cases.", "Choose nouns...", true);
-        connect(nounButton, &QPushButton::clicked, this, [this] { startNounPractice(QStringLiteral("Polish")); });
-        auto *adjectiveButton = addPracticeRow(grid, 2, "Adjective declension",
-            "Decline adjectives by case, number, and noun type.", "Choose adjectives...", true);
-        connect(adjectiveButton, &QPushButton::clicked, this, [this] { startPolishAdjectivePractice(); });
-        auto *prepositionButton = addPracticeRow(grid, 3, "Preposition phrases",
-            "Type the preposition and declined adjective–noun phrase.", "Choose nouns...", true);
-        connect(prepositionButton, &QPushButton::clicked, this, [this] { startPolishPrepositionPractice(); });
-        return group;
+        GermanSentenceCatalog catalog;
+        QString error;
+        if (!loadGermanSentenceCatalog(catalog, error)) {
+            QMessageBox::critical(this, "Sentence data error", error);
+            return;
+        }
+        VerbCatalog verbs;
+        AdjectiveCatalog adjectives;
+        if (!loadVerbCatalog(QStringLiteral("German"), verbs, error) ||
+            !loadGermanAdjectiveCatalog(adjectives, error)) {
+            QMessageBox::critical(this, "Sentence data error", error);
+            return;
+        }
+        QHash<QString, QVector<GermanSentenceCard>> generated;
+        if (!generateGermanMainClauseDecks(verbs, adjectives, generated, error)) {
+            QMessageBox::critical(this, "Sentence data error", error);
+            return;
+        }
+        SentenceConstructionDialog options(catalog, generated, this);
+        if (options.exec() != QDialog::Accepted) return;
+        SentenceExerciseDialog exercise(options.sessionCards(), this);
+        exercise.exec();
     }
 
     bool choosePolishAdjectives(const PolishAdjectiveCatalog &catalog,
@@ -737,6 +735,16 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName("LangTrainer");
     QApplication::setApplicationName("LangTrainer");
 
+    if (app.arguments().contains(QStringLiteral("--check-packs"))) {
+        const PackDiscovery discovery = discoverLanguagePacks();
+        for (const LanguagePack &pack : discovery.packs)
+            qInfo().noquote() << QStringLiteral("%1: %2 modes, %3 form slots (%4)")
+                .arg(pack.id).arg(pack.modes.size()).arg(pack.formSlotCount).arg(pack.filePath);
+        for (const QString &error : discovery.errors) qCritical().noquote() << error;
+        if (discovery.packs.isEmpty()) qCritical() << "No valid language packs found.";
+        return discovery.errors.isEmpty() && !discovery.packs.isEmpty() ? 0 : 1;
+    }
+
     if (app.arguments().contains(QStringLiteral("--check-data"))) {
         QTemporaryDir testSettings;
         if (!testSettings.isValid()) {
@@ -750,6 +758,19 @@ int main(int argc, char *argv[])
             testSettings.filePath(QStringLiteral("app-attempts.sqlite")));
         QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("langtrainer"));
         MainWindow modeSmoke;
+        auto *packPicker = modeSmoke.findChild<QComboBox *>(QStringLiteral("languagePicker"));
+        if (!packPicker || packPicker->count() < 5 ||
+            packPicker->findData(QStringLiteral("de-DE")) < 0 ||
+            packPicker->findData(QStringLiteral("es-MX")) < 0) {
+            qCritical() << "Runtime language packs did not populate the language selector.";
+            return 1;
+        }
+        packPicker->setCurrentIndex(packPicker->findData(QStringLiteral("de-DE")));
+        auto *packGroup = modeSmoke.findChild<QGroupBox *>(QStringLiteral("practiceGroup"));
+        if (!packGroup || packGroup->findChildren<QPushButton *>().size() != 7) {
+            qCritical() << "Runtime language pack did not populate practice modes.";
+            return 1;
+        }
         bool scheduledSelected = false;
         for (auto *button : modeSmoke.findChildren<QRadioButton *>())
             if (button->text() == QLatin1String("Scheduled mode"))
@@ -1483,6 +1504,74 @@ int main(int argc, char *argv[])
                 reloadedPolishAdjectives.form(polishAdjective.lemma, QStringLiteral("pies"),
                     QStringLiteral("accusative"), QStringLiteral("singular")).isEmpty()) {
                 qCritical().noquote() << "Custom Polish adjective did not enter the drill catalog:" << error;
+                return 1;
+            }
+        }
+        // Existing installations stored custom words in attempts.sqlite. Import once,
+        // retain their answers, and leave their attempt history attached.
+        {
+            QTemporaryDir legacyData;
+            if (!legacyData.isValid()) return 1;
+            QString error;
+            VerbCatalog source;
+            if (!loadVerbCatalog(QStringLiteral("Spanish"), source, error)) {
+                qCritical().noquote() << error;
+                return 1;
+            }
+            const QString oldPath = legacyData.filePath(QStringLiteral("attempts.sqlite"));
+            FluencyStore::setDatabasePathForTesting(oldPath);
+            const QString legacyWord = QStringLiteral("legacy_custom_verb");
+            const QString presentKey = FluencyKey::verb(QStringLiteral("present"),
+                                                         QStringLiteral("1psing"));
+            {
+                FluencyStore oldAttempts;
+                if (!oldAttempts.error().isEmpty() ||
+                    !oldAttempts.record(QStringLiteral("Spanish"), QStringLiteral("verb"),
+                                        legacyWord, presentKey, true)) {
+                    qCritical() << "Could not prepare the legacy attempt fixture.";
+                    return 1;
+                }
+            }
+            QJsonObject oldForms;
+            for (const QString &tense : source.tenses)
+                for (const QString &subject : source.subjectsForTense(tense)) {
+                    const QString key = QStringLiteral("Verbs-%1-%2").arg(tense, subject);
+                    oldForms.insert(key, source.forms.value(key).value(QStringLiteral("hablar")));
+                }
+            const QString connection = QStringLiteral("legacy-custom-test");
+            {
+                QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+                db.setDatabaseName(oldPath);
+                if (!db.open()) return 1;
+                QSqlQuery query(db);
+                if (!query.exec(QStringLiteral(
+                        "CREATE TABLE custom_words (language TEXT, part TEXT, lemma TEXT, "
+                        "english TEXT, detail TEXT, forms_json TEXT, created_at_utc TEXT)")))
+                    return 1;
+                query.prepare(QStringLiteral(
+                    "INSERT INTO custom_words VALUES (?, ?, ?, ?, ?, ?, ?)"));
+                query.addBindValue(QStringLiteral("Spanish"));
+                query.addBindValue(QStringLiteral("verb"));
+                query.addBindValue(legacyWord);
+                query.addBindValue(QStringLiteral("legacy test"));
+                query.addBindValue(QString());
+                query.addBindValue(QString::fromUtf8(QJsonDocument(oldForms).toJson(QJsonDocument::Compact)));
+                query.addBindValue(QStringLiteral("2025-01-01T00:00:00Z"));
+                if (!query.exec()) return 1;
+                db.close();
+            }
+            QSqlDatabase::removeDatabase(connection);
+            VerbCatalog migrated, reloaded;
+            FluencyStore preserved;
+            if (!loadVerbCatalog(QStringLiteral("Spanish"), migrated, error) ||
+                !loadVerbCatalog(QStringLiteral("Spanish"), reloaded, error) ||
+                migrated.verbs.count(legacyWord) != 1 ||
+                reloaded.verbs.count(legacyWord) != 1 ||
+                migrated.forms.value(QStringLiteral("Verbs-present-1psing")).value(legacyWord)
+                    != source.forms.value(QStringLiteral("Verbs-present-1psing")).value(QStringLiteral("hablar")) ||
+                preserved.formScore(QStringLiteral("Spanish"), QStringLiteral("verb"),
+                                    legacyWord, presentKey).attempts != 1) {
+                qCritical().noquote() << "Legacy custom vocabulary migration failed:" << error;
                 return 1;
             }
         }

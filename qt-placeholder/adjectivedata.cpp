@@ -1,8 +1,5 @@
 #include "adjectivedata.h"
-#include "customvocab.h"
-
-#include <QFile>
-#include <QSet>
+#include "vocabstore.h"
 
 namespace {
 
@@ -31,22 +28,6 @@ const char *const mixedEndings[4][4] = {
     {"", "e", "", "e"}, {"en", "e", "", "e"},
     {"em", "er", "em", "en"}, {"es", "er", "es", "er"}
 };
-
-int indentation(const QString &line)
-{
-    int count = 0;
-    while (count < line.size() && line.at(count) == QLatin1Char(' ')) ++count;
-    return count;
-}
-
-QString unquote(QString value)
-{
-    value = value.trimmed();
-    if (value.size() >= 2 && value.startsWith(QLatin1Char('"')) &&
-        value.endsWith(QLatin1Char('"')))
-        return value.mid(1, value.size() - 2);
-    return value;
-}
 
 } // namespace
 
@@ -113,70 +94,35 @@ bool loadGermanAdjectiveCatalog(AdjectiveCatalog &catalog, QString &error)
 {
     AdjectiveCatalog loaded;
     if (!loadNounCatalog(QStringLiteral("German"), loaded.nouns, error)) return false;
-    QFile file(QStringLiteral(":/data/language.yaml"));
-    if (!file.open(QIODevice::ReadOnly)) {
-        error = QStringLiteral("Could not open bundled language.yaml.");
+    QVector<VocabEntry> words;
+    if (!VocabularyStore::load(QStringLiteral("German"), QStringLiteral("adjective"), words, error))
+        return false;
+    if (words.isEmpty() || loaded.nouns.cases != cases) {
+        error = QStringLiteral("The German adjective list or cases are invalid.");
         return false;
     }
-    bool inGerman = false;
-    QString field;
-    const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
-    for (const QString &line : lines) {
-        const QString content = line.trimmed();
-        if (content.isEmpty() || content.startsWith(QLatin1Char('#'))) continue;
-        const int depth = indentation(line);
-        if (depth == 2 && content.endsWith(QLatin1Char(':'))) {
-            inGerman = content == QLatin1String("German:");
-            field.clear();
-            continue;
-        }
-        if (!inGerman) continue;
-        if (depth == 4 && content.endsWith(QLatin1Char(':'))) {
-            field = content.chopped(1);
-            continue;
-        }
-        if (depth != 6) continue;
-        if (field == QLatin1String("Adjectives") && content.startsWith(QLatin1String("- "))) {
-            loaded.adjectives.append(unquote(content.mid(2)));
-            continue;
-        }
-        if (field != QLatin1String("Adjectives-en") &&
-            field != QLatin1String("Adjectives-stem")) continue;
-        const int separator = content.indexOf(QLatin1Char(':'));
-        if (separator <= 0) continue;
-        const QString adjective = content.left(separator).trimmed();
-        const QString value = unquote(content.mid(separator + 1));
-        if (field == QLatin1String("Adjectives-en"))
-            loaded.english.insert(adjective, value);
-        else
-            loaded.stems.insert(adjective, value);
-    }
-    if (loaded.adjectives.isEmpty() || loaded.nouns.cases != cases) {
-        error = QStringLiteral("The German adjective list or four-case specification is invalid.");
-        return false;
-    }
-    QSet<QString> seen;
-    for (const QString &adjective : loaded.adjectives) {
-        if (seen.contains(adjective) || loaded.english.value(adjective).isEmpty() ||
-            (loaded.stems.contains(adjective) && loaded.stems.value(adjective).isEmpty())) {
-            error = QStringLiteral("Invalid or duplicate German adjective: %1.").arg(adjective);
+    for (const VocabEntry &word : words) {
+        if (word.english.isEmpty()) {
+            error = QStringLiteral("Missing meaning for German adjective %1.").arg(word.key);
             return false;
         }
-        seen.insert(adjective);
+        loaded.adjectives.append(word.key);
+        loaded.english.insert(word.key, word.english);
+        const QString stem = word.features.value(QStringLiteral("stem")).toString();
+        loaded.stems.insert(word.key, stem.isEmpty() ? word.key : stem);
         for (const QString &pattern : patterns)
             for (const QString &caseKey : cases)
-                for (const QString &referent : referents)
-                    if (loaded.form(adjective, pattern, caseKey, referent).isEmpty()) {
-                        error = QStringLiteral("Missing adjective form for %1.").arg(adjective);
+                for (const QString &referent : referents) {
+                    const QString slot = QStringLiteral("adjective.%1.%2.%3")
+                                             .arg(pattern, caseKey, referent);
+                    const QStringList answers = word.forms.value(slot);
+                    if (answers.isEmpty() || answers.first().isEmpty()) {
+                        error = QStringLiteral("Missing %1 for %2.").arg(slot, word.key);
                         return false;
                     }
-    }
-    for (const QString &noun : loaded.nouns.nouns) {
-        if (loaded.nouns.gender.value(noun) == QLatin1String("m") ||
-            loaded.nouns.gender.value(noun) == QLatin1String("f") ||
-            loaded.nouns.gender.value(noun) == QLatin1String("n")) continue;
-        error = QStringLiteral("Invalid German noun gender for adjective context: %1.").arg(noun);
-        return false;
+                    loaded.customForms[QStringLiteral("%1-%2-%3").arg(pattern, caseKey, referent)]
+                        .insert(word.key, answers.first());
+                }
     }
     for (const QString &gender : {QStringLiteral("m"), QStringLiteral("f"), QStringLiteral("n")}) {
         bool found = false;
@@ -189,5 +135,5 @@ bool loadGermanAdjectiveCatalog(AdjectiveCatalog &catalog, QString &error)
     }
     catalog = loaded;
     error.clear();
-    return CustomVocabulary::append(catalog, error);
+    return true;
 }

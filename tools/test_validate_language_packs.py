@@ -82,6 +82,11 @@ class PackValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(PackError, "status: expected a nonempty string"):
             validate(self.path)
 
+    def test_runtime_subset_rejects_yaml_anchors(self):
+        self.path.write_text(self.source + "\n# unsupported\nextra: &name value\n", encoding="utf-8")
+        with self.assertRaisesRegex(PackError, "outside the runtime pack subset"):
+            validate(self.path)
+
 
 if __name__ == "__main__":
     unittest.main()

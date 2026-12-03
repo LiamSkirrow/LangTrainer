@@ -1,57 +1,7 @@
 #include "verbdata.h"
-#include "customvocab.h"
+#include "vocabstore.h"
 
-#include <QFile>
-#include <QSet>
-
-namespace {
-
-int indentation(const QString &line)
-{
-    int spaces = 0;
-    while (spaces < line.size() && line.at(spaces) == QLatin1Char(' '))
-        ++spaces;
-    return spaces;
-}
-
-QString unquote(QString value)
-{
-    value = value.trimmed();
-    if (value.size() >= 2 &&
-        ((value.startsWith(QLatin1Char('"')) && value.endsWith(QLatin1Char('"'))) ||
-         (value.startsWith(QLatin1Char('\'')) && value.endsWith(QLatin1Char('\''))))) {
-        value = value.mid(1, value.size() - 2);
-    }
-    return value;
-}
-
-QStringList inlineList(const QString &value)
-{
-    const int first = value.indexOf(QLatin1Char('['));
-    const int last = value.indexOf(QLatin1Char(']'));
-    if (first < 0 || last <= first)
-        return {};
-
-    QStringList result;
-    const QStringList parts = value.mid(first + 1, last - first - 1)
-                                  .split(QLatin1Char(','), Qt::SkipEmptyParts);
-    for (const QString &part : parts)
-        result.append(unquote(part));
-    return result;
-}
-
-bool readResource(const QString &path, QStringList &lines, QString &error)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        error = QStringLiteral("Could not open %1. Rebuild the project to include the YAML files.").arg(path);
-        return false;
-    }
-    lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
-    return true;
-}
-
-} // namespace
+#include <QJsonArray>
 
 QStringList VerbCatalog::subjectsForTense(const QString &tense) const
 {
@@ -60,105 +10,58 @@ QStringList VerbCatalog::subjectsForTense(const QString &tense) const
 
 bool loadVerbCatalog(const QString &language, VerbCatalog &catalog, QString &error)
 {
-    QStringList lines;
-    if (!readResource(QStringLiteral(":/data/language.yaml"), lines, error))
-        return false;
-
+    QJsonObject pack;
+    if (!VocabularyStore::definition(language, pack, error)) return false;
+    const QJsonObject formSet = pack.value(QStringLiteral("form_sets")).toObject()
+                                   .value(QStringLiteral("verb")).toObject();
     VerbCatalog loaded;
     loaded.language = language;
-    bool inLanguage = false;
-    QString field;
-    for (const QString &line : lines) {
-        const QString content = line.trimmed();
-        if (content.isEmpty() || content.startsWith(QLatin1Char('#')))
-            continue;
-
-        const int depth = indentation(line);
-        if (depth == 2 && content.endsWith(QLatin1Char(':'))) {
-            inLanguage = content == language + QLatin1Char(':');
-            field.clear();
-            continue;
-        }
-        if (!inLanguage)
-            continue;
-        if (depth == 4 && content.endsWith(QLatin1Char(':'))) {
-            field = content.left(content.size() - 1);
-            continue;
-        }
-        if (depth != 6)
-            continue;
-
-        if (field == QLatin1String("Verbs") && content.startsWith(QLatin1String("- "))) {
-            loaded.verbs.append(unquote(content.mid(2)));
-            continue;
-        }
-        if (!field.startsWith(QLatin1String("Verbs-")))
-            continue;
-        const int separator = content.indexOf(QLatin1Char(':'));
-        if (separator <= 0)
-            continue;
-        const QString verb = content.left(separator).trimmed();
-        loaded.forms[field].insert(verb, unquote(content.mid(separator + 1)));
-    }
-
-    if (!readResource(QStringLiteral(":/data/spec.yaml"), lines, error))
-        return false;
-    inLanguage = false;
-    for (const QString &line : lines) {
-        const QString content = line.trimmed();
-        if (content.isEmpty() || content.startsWith(QLatin1Char('#')))
-            continue;
-        const int depth = indentation(line);
-        if (depth == 2 && content.endsWith(QLatin1Char(':'))) {
-            inLanguage = content == language + QLatin1Char(':');
-            continue;
-        }
-        if (!inLanguage || depth != 4)
-            continue;
-        const int separator = content.indexOf(QLatin1Char(':'));
-        if (separator <= 0)
-            continue;
-        const QString key = content.left(separator);
-        if (key == QLatin1String("tenses"))
-            loaded.tenses = inlineList(content.mid(separator + 1));
-        else if (key == QLatin1String("verbConjugations"))
-            loaded.subjects = inlineList(content.mid(separator + 1));
-        else if (key.startsWith(QLatin1String("tenseSubjects-")))
-            loaded.tenseSubjects.insert(key.mid(14), inlineList(content.mid(separator + 1)));
-    }
-
-    if (loaded.verbs.isEmpty() || loaded.tenses.isEmpty() || loaded.subjects.isEmpty()) {
-        error = QStringLiteral("The %1 verb list or practice spec is empty.").arg(language);
-        return false;
-    }
-
-    QSet<QString> seen;
-    for (const QString &verb : loaded.verbs) {
-        if (seen.contains(verb)) {
-            error = QStringLiteral("Duplicate verb in language.yaml: %1").arg(verb);
-            return false;
-        }
-        seen.insert(verb);
-        const QString english = loaded.forms.value(QStringLiteral("Verbs-en-inf")).value(verb);
-        if (english.isEmpty()) {
-            error = QStringLiteral("Missing English meaning for %1.").arg(verb);
-            return false;
-        }
-        loaded.english.insert(verb, english);
-        for (const QString &tense : loaded.tenses) {
-            for (const QString &subject : loaded.subjectsForTense(tense)) {
-                const QString key = QStringLiteral("Verbs-%1-%2").arg(tense, subject);
-                if (loaded.forms.value(key).value(verb).isEmpty()) {
-                    error = QStringLiteral("Missing %1 for %2 in language.yaml.").arg(key, verb);
-                    return false;
-                }
+    for (const QJsonValue &groupValue : formSet.value(QStringLiteral("groups")).toArray()) {
+        const QJsonObject group = groupValue.toObject();
+        for (const QJsonValue &tenseValue : group.value(QStringLiteral("tense")).toArray()) {
+            const QString tense = tenseValue.toString();
+            if (!loaded.tenses.contains(tense)) loaded.tenses.append(tense);
+            for (const QJsonValue &subjectValue : group.value(QStringLiteral("subject")).toArray()) {
+                const QString subject = subjectValue.toString();
+                if (!loaded.tenseSubjects[tense].contains(subject))
+                    loaded.tenseSubjects[tense].append(subject);
+                if (!loaded.subjects.contains(subject)) loaded.subjects.append(subject);
             }
         }
     }
-
+    QVector<VocabEntry> words;
+    if (!VocabularyStore::load(language, QStringLiteral("verb"), words, error)) return false;
+    if (words.isEmpty() || loaded.tenses.isEmpty()) {
+        error = QStringLiteral("The %1 verb catalog or form slots are empty.").arg(language);
+        return false;
+    }
+    for (const VocabEntry &word : words) {
+        if (word.english.isEmpty()) {
+            error = QStringLiteral("Missing English meaning for %1.").arg(word.key);
+            return false;
+        }
+        loaded.verbs.append(word.key);
+        loaded.english.insert(word.key, word.english);
+        loaded.forms[QStringLiteral("Verbs-en-inf")].insert(word.key, word.english);
+        const QString englishPast = word.features.value(QStringLiteral("english_simple_past")).toString();
+        if (!englishPast.isEmpty())
+            loaded.forms[QStringLiteral("Verbs-en-simple-past")].insert(word.key, englishPast);
+        for (const QString &tense : loaded.tenses)
+            for (const QString &subject : loaded.subjectsForTense(tense)) {
+                const QString slot = QStringLiteral("verb.%1.%2").arg(tense, subject);
+                const QStringList answers = word.forms.value(slot);
+                if (answers.isEmpty() || answers.first().isEmpty()) {
+                    error = QStringLiteral("Missing %1 for %2 in the vocabulary database.")
+                                .arg(slot, word.key);
+                    return false;
+                }
+                loaded.forms[QStringLiteral("Verbs-%1-%2").arg(tense, subject)]
+                    .insert(word.key, answers.first());
+            }
+    }
     catalog = loaded;
     error.clear();
-    return CustomVocabulary::append(catalog, error);
+    return true;
 }
 
 QString tenseName(const QString &language, const QString &tense)

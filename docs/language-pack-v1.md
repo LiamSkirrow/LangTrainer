@@ -1,10 +1,11 @@
 # Language pack contract (version 1)
 
-This is the **stage 1 contract** for external language definitions. The sample
+This is the version 1 contract for external language definitions. The sample
 packs live under `language-packs/<language-id>/pack.yaml`. They describe the
 four currently visible languages and modes, including planned modes. The Qt
-application still reads its existing bundled `spec.yaml` and `language.yaml`;
-switching the runtime to these packs is a later stage.
+application loads these packs at runtime for its language selector and
+practice-mode rows. Vocabulary is read from each pack's `vocabulary.sqlite`;
+the existing exercise dialogs remain language-specific for now.
 
 ## Pack layout
 
@@ -12,8 +13,10 @@ switching the runtime to these packs is a later stage.
 language-packs/
   es-MX/
     pack.yaml
+    vocabulary.sqlite
   de-DE/
     pack.yaml
+    vocabulary.sqlite
 ```
 
 `pack.yaml` is UTF-8 YAML. `schema_version` is the integer `1`; readers must
@@ -32,7 +35,14 @@ The manifest currently has these required top-level fields:
 
 The validator rejects unknown fields. Additions that change the contract need
 a schema version and migration policy. Use quoted YAML strings for words that
-YAML may treat as booleans or numbers (for example, `"on"`).
+YAML may treat as booleans or numbers (for example, `"on"`). The current C++
+reader accepts YAML mappings, indented lists, inline lists, quoted or plain
+scalars, comments, and empty `{}` mappings. It does not accept anchors, tags,
+block scalars, or nonempty inline mappings. Keep manifests within this subset
+so they can be loaded without an extra runtime library.
+
+`language.sort_order` is an optional nonnegative integer for the language
+dropdown. Packs with the same order are sorted by ID; an omitted order is 100.
 
 ## Identity and references
 
@@ -40,10 +50,10 @@ YAML may treat as booleans or numbers (for example, `"on"`).
   displayed name. Do not change it when translating or rewording a label.
 - **Mode ID:** a pack-local lowercase identifier such as `verb_conjugation`.
   Settings and future session records will refer to this ID, not the title.
-- **Word ID:** a stable, opaque UUID stored with the lexeme in the future
-  SQLite vocabulary database. Editing its spelling or meaning must not change
-  its ID. The YAML manifest defines word *types*, not individual words. The
-  legacy migration must map existing attempt-log IDs to the new word IDs.
+- **Word ID:** a stable, opaque UUID stored with each lexeme in SQLite.
+  Editing its spelling or meaning must not change its ID. The manifest
+  defines word *types*, not individual words. `legacy_attempt_id` retains
+  the old attempt-log lookup key for existing history during this stage.
 - **Form-slot ID:** generated from a form-set ID followed by its feature values
   in `dimensions` order. For example, `verb.present.1psing` or
   `noun.plural.dative`. Changing a label or list order does not change a slot ID;
@@ -73,7 +83,7 @@ form_sets:
 ```
 
 The example creates `verb.present.1psing` and the other combinations listed
-by the groups. An eventual `forms` table will relate a word ID and slot ID to
+by the groups. The SQLite `forms` table relates a word ID and slot ID to
 one or more accepted surface strings. A surface string may contain multiple
 words, such as a German article and noun or a separable verb form.
 
@@ -88,8 +98,10 @@ field IDs to display labels. Field IDs may be feature IDs, word-type IDs, or
 of the pack's `answer` policy.
 
 These declarations establish the interface for later generic drill work.
-They do **not** claim that the existing language-specific exercise dialogs
-already consume this manifest. The sentence structure language and its
+The existing language-specific exercise dialogs still provide the exercise
+logic for the four shipped packs. Modes in a newly supplied language pack are
+listed but disabled until the generic exercise engine is implemented. The
+sentence structure language and its
 optional included rules file are reserved for the future sentence stage;
 version 1 deliberately does not define executable grammar syntax.
 
@@ -108,5 +120,57 @@ Pass one or more `pack.yaml` paths or pack-parent directories to check custom
 packs. The checker reports the pack and field path for errors, including
 unknown references, malformed YAML, duplicate keys, duplicate generated form
 slots, incomplete groups, and unsupported versions. It is an authoring tool;
-the Qt application has no Python dependency. Runtime pack loading and
-validation belong to stage 2.
+the Qt application has no Python dependency. LangTrainer also validates packs
+when it opens them. Run `LangTrainer --check-packs` for a runtime check.
+
+## Runtime discovery
+
+LangTrainer searches these directories in priority order:
+
+1. `LANGTRAINER_PACK_DIR`, when set to a directory containing `<id>/pack.yaml`.
+2. `language-packs` under its operating-system application-data directory.
+3. The source `language-packs` directory in a development build.
+4. `language-packs` beside the executable (copied there by CMake).
+
+A higher-priority pack with the same language ID replaces the lower-priority
+copy. An invalid higher-priority pack is reported and is **not** silently
+replaced by a lower-priority one. Changing a manifest's mode labels or rows is
+visible the next time that language is selected; restart to discover a new
+pack directory. Until the exercise refactor, changing form dimensions in a
+manifest does not change the old drill dialogs. A replacement pack must include
+its `vocabulary.sqlite` beside `pack.yaml`.
+
+## Vocabulary storage
+
+Each shipped pack has a read-only `vocabulary.sqlite` seed. It contains
+`lexemes` (stable ID, language, word type, dictionary key, lemma, English
+meaning, metadata, display order) and `forms` (word ID, form-slot ID, accepted
+surface and variant order). The schema is in `tools/vocabulary-schema-v1.sql`.
+The app reads the selected pack database at runtime. The Add word dialog writes
+to a second `vocabulary.sqlite` in the operating system's LangTrainer
+application-data directory, next to `attempts.sqlite`; both are ordinary local
+files. User words appear alongside pack words in the existing selectors and
+drills. The user database is created automatically on first use.
+
+On first use, the app imports old Add word entries from the `custom_words`
+table in `attempts.sqlite` into the user vocabulary database. The import is
+transactional and marked complete so it does not duplicate entries. The old
+table and attempt log remain untouched. Current fluency lookups still use the
+legacy attempt key, so previous attempts remain associated with migrated and
+shipped words. Direct bulk import/export and a generic editing UI are later
+stages.
+
+The top-level `language.yaml` and `spec.yaml` remain only as reviewed source
+material for this migration. To rebuild and verify the shipped databases with
+Python 3 and PyYAML:
+
+```sh
+python3 tools/build_seed_vocabulary.py --write
+python3 tools/build_seed_vocabulary.py --check
+```
+
+The Qt application does not need Python or PyYAML at runtime. The old
+`tools/generate_german_data.py` and `tools/generate_polish_data.py` scripts
+still edit the historical YAML; regenerate the SQLite seeds afterward if those
+scripts are used. `LangTrainer --check-data` checks the loaded catalogs and
+exercise decks.

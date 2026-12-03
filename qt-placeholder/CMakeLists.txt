@@ -17,6 +17,10 @@ add_executable(LangTrainer
     customvocab.h
     addworddialog.cpp
     addworddialog.h
+    packdata.cpp
+    packdata.h
+    vocabstore.cpp
+    vocabstore.h
     verbdata.cpp
     verbdata.h
     noundata.cpp
@@ -75,3 +79,11 @@ add_executable(LangTrainer
     resources.qrc
 )
 target_link_libraries(LangTrainer PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Sql)
+target_compile_definitions(LangTrainer PRIVATE
+    LANGTRAINER_SOURCE_PACK_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../language-packs")
+add_custom_target(copy_language_packs ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/../language-packs"
+        "${CMAKE_CURRENT_BINARY_DIR}/language-packs"
+    COMMENT "Copying language packs next to LangTrainer")
+add_dependencies(LangTrainer copy_language_packs)

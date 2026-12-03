@@ -5,9 +5,10 @@ _Disclaimer: I'm reviving this project with Codex, a lot of code and UI work are
 ## Overview
 
 The external language-pack contract is documented in
-[`docs/language-pack-v1.md`](docs/language-pack-v1.md). Stage 1 adds sample
-pack manifests and a validator; the app still uses its existing bundled data
-readers until the runtime migration stages are implemented.
+[`docs/language-pack-v1.md`](docs/language-pack-v1.md). LangTrainer now loads
+pack manifests at runtime for language and practice-mode menus. Shipped
+vocabulary lives in each pack's `vocabulary.sqlite`; words added in the app
+live in a separate SQLite database in the user's application-data directory.
 This program is a C++/QT app that can be used to drill verb conjugations, noun declensions, prepositions... basically anything that you may want to outright practice in a tight loop in order to improve at your target language. For example, if you're learning Spanish, you may want to test how well you know your verb conjugations for the most common verbs across various tenses. LangTrainer allows you to do this with a custom selection of verbs, which over time you'll eventually master. This isn't intended to be a 'one resource to rule them all' type thing, it's not a 'course', it's simply a tool that can be used to automate self-testing of various repetitive aspects of a language.
 
 Note: this is not a spaced repetition program, as soon as anything tries to do spaced repetition, it just becomes a worse Anki. The only reason this program exists is because it *isn't* spaced repetition. Simply drill your verb conjugations to your heart's content.
@@ -27,7 +28,7 @@ Note: this is not a spaced repetition program, as soon as anything tries to do s
 | | | Sentence Construction (single-focus translation cards) | |
 
 ### Development Notes
-- Currently, I'm supporting specific languages that are encoded in the `spec.yaml` and `language.yaml` configs, however my aim is to make it completely agnostic as to which language the user is studying, to the extent that a wizard can allow for the creation of new languages, with the YAML configs being updated by the app, not the user. Currently, the `spec.yaml` file has to be modified directly.
+- The four shipped packs now provide their vocabulary and form definitions at runtime. Some exercise dialogs and sentence generation still have language-specific C++ code; making those engines generic remains a later refactor stage. The top-level `language.yaml` and `spec.yaml` are retained as historical migration inputs, not loaded by the app.
   - however for this, I need to strip out my own specificity. I'm learning Russian and Spanish, but that shouldn't be reflected in the state of the app as it appears on GitHub, need to figure out how to allow myself to represent the app generically here in the cloud, but also implement my own settings and configurations in my own local instance of the app.
 - Originally, I was planning on encoding the generic grammar structure of a sentence across the supported languages, however the value proposition of this has now declined given I can just Codex-generate arbitrarily many sentences, either with/without the user stored vocab. It just seems like extra effort to generate sentences using the existing vocab, constrained to a rigid precoded grammar template... *Need to think more about this*
   - I'm tempted to just enter in a couple dozen/hundred example sentences at various difficulty levels and just drill those instead.

@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 import yaml
+from yaml.tokens import (AliasToken, AnchorToken, FlowMappingEndToken,
+                         FlowMappingStartToken, ScalarToken, TagToken)
 
 
 ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
@@ -114,6 +116,21 @@ def validate(path: Path) -> tuple[str, int, int]:
     if len(source) > 1_000_000:
         raise PackError(f"{path}: manifest exceeds the 1 MB limit")
     try:
+        tokens = list(yaml.scan(source))
+        for index, token in enumerate(tokens):
+            if isinstance(token, (AnchorToken, AliasToken, TagToken)) or (
+                isinstance(token, ScalarToken) and (
+                    token.style in ("|", ">") or
+                    token.start_mark.line != token.end_mark.line
+                )
+            ):
+                fail(f"{path}:line {token.start_mark.line + 1}",
+                     "this YAML construct is outside the runtime pack subset")
+            if isinstance(token, FlowMappingStartToken) and not isinstance(
+                tokens[index + 1], FlowMappingEndToken
+            ):
+                fail(f"{path}:line {token.start_mark.line + 1}",
+                     "only empty inline mappings ({}) are supported")
         pack = yaml.load(source, Loader=UniqueKeyLoader)
     except yaml.YAMLError as exc:
         raise PackError(f"{path}: invalid YAML: {exc}") from exc
@@ -126,7 +143,7 @@ def validate(path: Path) -> tuple[str, int, int]:
         fail(f"{root}.schema_version", "expected version 1")
 
     language = mapping(pack["language"], f"{root}.language",
-                       {"id", "display_name", "autonym", "locale"})
+                       {"id", "display_name", "autonym", "locale"}, {"sort_order"})
     language_id = string(language["id"], f"{root}.language.id")
     if not LANGUAGE_ID.fullmatch(language_id):
         fail(f"{root}.language.id", "expected a BCP-47-style ID such as es-MX")
@@ -136,6 +153,10 @@ def validate(path: Path) -> tuple[str, int, int]:
         string(language[key], f"{root}.language.{key}")
     if not LANGUAGE_ID.fullmatch(language["locale"]):
         fail(f"{root}.language.locale", "expected a BCP-47-style locale")
+    if "sort_order" in language and (
+        type(language["sort_order"]) is not int or language["sort_order"] < 0
+    ):
+        fail(f"{root}.language.sort_order", "expected a nonnegative integer")
 
     parts = labeled_mapping(pack["parts_of_speech"], f"{root}.parts_of_speech")
     for part, label in parts.items():
