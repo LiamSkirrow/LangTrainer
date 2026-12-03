@@ -9,6 +9,9 @@ The external language-pack contract is documented in
 pack manifests at runtime for language and practice-mode menus. Shipped
 vocabulary lives in each pack's `vocabulary.sqlite`; words added in the app
 live in a separate SQLite database in the user's application-data directory.
+The home screen can export either a language's complete vocabulary or just
+its user-added words as CSV, and import those CSV files into the selected
+language.
 This program is a C++/QT app that can be used to drill verb conjugations, noun declensions, prepositions... basically anything that you may want to outright practice in a tight loop in order to improve at your target language. For example, if you're learning Spanish, you may want to test how well you know your verb conjugations for the most common verbs across various tenses. LangTrainer allows you to do this with a custom selection of verbs, which over time you'll eventually master. This isn't intended to be a 'one resource to rule them all' type thing, it's not a 'course', it's simply a tool that can be used to automate self-testing of various repetitive aspects of a language.
 
 Note: this is not a spaced repetition program, as soon as anything tries to do spaced repetition, it just becomes a worse Anki. The only reason this program exists is because it *isn't* spaced repetition. Simply drill your verb conjugations to your heart's content.

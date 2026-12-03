@@ -157,8 +157,29 @@ table in `attempts.sqlite` into the user vocabulary database. The import is
 transactional and marked complete so it does not duplicate entries. The old
 table and attempt log remain untouched. Current fluency lookups still use the
 legacy attempt key, so previous attempts remain associated with migrated and
-shipped words. Direct bulk import/export and a generic editing UI are later
-stages.
+shipped words. A generic editing UI is a later stage.
+
+## CSV exchange
+
+Choose a language on the home screen, then use **Export vocab...** to write
+either its pack and user words together or only its user words. **Import
+vocab...** reads either export into the selected language. The CSV is UTF-8
+with one row per word and these columns, in order:
+
+```text
+language_id,word_id,part_of_speech,entry_key,lemma,english,features_json,forms_json
+```
+
+`word_id` is the stable UUID. `features_json` is an object for metadata such
+as gender or pronoun family. `forms_json` maps each pack slot ID to an array of
+accepted strings, including alternate answers. A preposition without a form
+paradigm has `{}` in that column. The language ID must match the selected
+language, and every required form slot must be present. Keep the UUID when
+sharing or reimporting a word; it lets LangTrainer recognize an identical
+entry. Existing identical pack or user words are skipped. A conflicting UUID
+or dictionary key, malformed row, incomplete paradigm, or wrong-language file
+stops the import without adding any of its new words. The import never edits
+the shipped pack database and does not transfer attempt history.
 
 The top-level `language.yaml` and `spec.yaml` remain only as reviewed source
 material for this migration. To rebuild and verify the shipped databases with

@@ -26,11 +26,15 @@
 #include "addworddialog.h"
 #include "customvocab.h"
 #include "packdata.h"
+#include "vocabstore.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QDebug>
 #include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
 #include <QFont>
 #include <QFrame>
 #include <QGridLayout>
@@ -39,6 +43,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
+#include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMainWindow>
@@ -172,11 +177,55 @@ public:
         hintRow->addStretch();
         auto *addWordButton = new QPushButton(QStringLiteral("Add word..."));
         hintRow->addWidget(addWordButton);
+        auto *importButton = new QPushButton(QStringLiteral("Import vocab..."));
+        auto *exportButton = new QPushButton(QStringLiteral("Export vocab..."));
+        hintRow->addWidget(importButton);
+        hintRow->addWidget(exportButton);
         layout->addLayout(hintRow);
         addWordButton->setEnabled(!packs_.isEmpty());
+        importButton->setEnabled(false);
+        exportButton->setEnabled(false);
         connect(addWordButton, &QPushButton::clicked, this, [this, languagePicker] {
             AddWordDialog dialog(legacyLanguage(languagePicker->currentData().toString()), this);
             dialog.exec();
+        });
+        connect(exportButton, &QPushButton::clicked, this, [this, languagePicker] {
+            const QString language = legacyLanguage(languagePicker->currentData().toString());
+            if (language.isEmpty()) return;
+            bool accepted = false;
+            const QString all = QStringLiteral("Pack and user-added words");
+            const QString userOnly = QStringLiteral("User-added words only");
+            const QString scope = QInputDialog::getItem(this, QStringLiteral("Export vocabulary"),
+                QStringLiteral("Include:"), {all, userOnly}, 0, false, &accepted);
+            if (!accepted) return;
+            const QString fileName = QStringLiteral("%1-%2.csv")
+                .arg(languagePicker->currentData().toString(),
+                     scope == all ? QStringLiteral("all-vocab") : QStringLiteral("user-vocab"));
+            QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export vocabulary"),
+                QDir(QDir::homePath()).filePath(fileName), QStringLiteral("CSV files (*.csv)"));
+            if (path.isEmpty()) return;
+            if (!path.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive))
+                path += QStringLiteral(".csv");
+            QString error;
+            if (!VocabularyStore::exportLanguageCsv(language, scope == all, path, error))
+                QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+            else QMessageBox::information(this, QStringLiteral("Export complete"),
+                QStringLiteral("Vocabulary saved to %1").arg(path));
+        });
+        connect(importButton, &QPushButton::clicked, this, [this, languagePicker] {
+            const QString language = legacyLanguage(languagePicker->currentData().toString());
+            if (language.isEmpty()) return;
+            const QString path = QFileDialog::getOpenFileName(this,
+                QStringLiteral("Import vocabulary for %1").arg(language), QDir::homePath(),
+                QStringLiteral("CSV files (*.csv)"));
+            if (path.isEmpty()) return;
+            int added = 0, skipped = 0;
+            QString error;
+            if (!VocabularyStore::importLanguageCsv(language, path, added, skipped, error))
+                QMessageBox::warning(this, QStringLiteral("Import failed"), error);
+            else QMessageBox::information(this, QStringLiteral("Import complete"),
+                QStringLiteral("Added %1 words; %2 identical words were already present.")
+                    .arg(added).arg(skipped));
         });
 
         auto *practiceHolder = new QWidget;
@@ -190,7 +239,8 @@ public:
         setCentralWidget(central);
 
         connect(languagePicker, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [this, languagePicker, practiceLayout, selectionHint, addWordButton](int index) {
+                this, [this, languagePicker, practiceLayout, selectionHint, addWordButton,
+                       importButton, exportButton](int index) {
                     while (QLayoutItem *item = practiceLayout->takeAt(0)) {
                         delete item->widget();
                         delete item;
@@ -198,6 +248,8 @@ public:
                     if (index <= 0 || index > packs_.size()) {
                         selectionHint->setText(QStringLiteral("Select a language to see its practice modes."));
                         addWordButton->setEnabled(!packs_.isEmpty());
+                        importButton->setEnabled(false);
+                        exportButton->setEnabled(false);
                         return;
                     }
                     LanguagePack pack;
@@ -205,6 +257,8 @@ public:
                     if (!loadLanguagePack(packs_.at(index - 1).filePath, pack, error)) {
                         selectionHint->setText(QStringLiteral("Cannot load this language pack: %1").arg(error));
                         addWordButton->setEnabled(false);
+                        importButton->setEnabled(false);
+                        exportButton->setEnabled(false);
                         return;
                     }
                     languagePicker->setItemText(index, pack.displayName);
@@ -213,6 +267,8 @@ public:
                     selectionHint->setText(QStringLiteral("%1 is selected. Choose a practice mode below.")
                                                .arg(pack.displayName));
                     addWordButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
+                    importButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
+                    exportButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
                 });
     }
 
@@ -1573,6 +1629,69 @@ int main(int argc, char *argv[])
                                     legacyWord, presentKey).attempts != 1) {
                 qCritical().noquote() << "Legacy custom vocabulary migration failed:" << error;
                 return 1;
+            }
+            const QString allCsv = legacyData.filePath(QStringLiteral("all.csv"));
+            const QString userCsv = legacyData.filePath(QStringLiteral("user.csv"));
+            if (!VocabularyStore::exportLanguageCsv(QStringLiteral("Spanish"), true, allCsv, error) ||
+                !VocabularyStore::exportLanguageCsv(QStringLiteral("Spanish"), false, userCsv, error)) {
+                qCritical().noquote() << "Vocabulary export failed:" << error;
+                return 1;
+            }
+            QFile allFile(allCsv), userFile(userCsv);
+            if (!allFile.open(QIODevice::ReadOnly) || !userFile.open(QIODevice::ReadOnly)) return 1;
+            const int allRows = allFile.readAll().count('\n');
+            const int userRows = userFile.readAll().count('\n');
+            if (allRows != 33 || userRows != 2) {
+                qCritical() << "Vocabulary export included the wrong word set:"
+                            << allRows << userRows;
+                return 1;
+            }
+            QTemporaryDir importedData;
+            if (!importedData.isValid()) return 1;
+            FluencyStore::setDatabasePathForTesting(
+                importedData.filePath(QStringLiteral("attempts.sqlite")));
+            int added = 0, skipped = 0;
+            if (!VocabularyStore::importLanguageCsv(QStringLiteral("Spanish"), allCsv,
+                                                     added, skipped, error) ||
+                added != 1 || skipped != 31 ||
+                !VocabularyStore::importLanguageCsv(QStringLiteral("Spanish"), userCsv,
+                                                     added, skipped, error) ||
+                added != 0 || skipped != 1) {
+                qCritical().noquote() << "Vocabulary import or duplicate handling failed:" << error;
+                return 1;
+            }
+            VerbCatalog imported;
+            if (!loadVerbCatalog(QStringLiteral("Spanish"), imported, error) ||
+                imported.verbs.count(legacyWord) != 1) {
+                qCritical().noquote() << "Imported word is absent from drill catalog:" << error;
+                return 1;
+            }
+            QFile corruptUser(userCsv);
+            if (!corruptUser.open(QIODevice::ReadOnly)) return 1;
+            QByteArray corruptRows = corruptUser.readAll();
+            corruptRows.replace("verb.present.1psing", "verb.present.fake");
+            const QString badCsv = importedData.filePath(QStringLiteral("incomplete.csv"));
+            QFile badFile(badCsv);
+            if (!badFile.open(QIODevice::WriteOnly) ||
+                badFile.write(corruptRows) != corruptRows.size()) return 1;
+            badFile.close();
+            if (VocabularyStore::importLanguageCsv(QStringLiteral("Spanish"), badCsv,
+                                                   added, skipped, error)) {
+                qCritical() << "Import accepted an incomplete form paradigm.";
+                return 1;
+            }
+            for (const auto &sample : {
+                     qMakePair(QStringLiteral("Russian"), 57),
+                     qMakePair(QStringLiteral("German"), 195),
+                     qMakePair(QStringLiteral("Polish"), 66)}) {
+                const QString csv = importedData.filePath(sample.first + QStringLiteral(".csv"));
+                if (!VocabularyStore::exportLanguageCsv(sample.first, true, csv, error) ||
+                    !VocabularyStore::importLanguageCsv(sample.first, csv, added, skipped, error) ||
+                    added != 0 || skipped != sample.second) {
+                    qCritical().noquote() << "Pack vocabulary round-trip failed for"
+                                           << sample.first << error;
+                    return 1;
+                }
             }
         }
         return 0;

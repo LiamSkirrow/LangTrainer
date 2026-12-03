@@ -8,6 +8,7 @@
 
 struct VocabEntry {
     QString id;
+    QString part;
     QString key;
     QString lemma;
     QString english;
@@ -27,4 +28,8 @@ bool load(const QString &language, const QString &part,
 bool saveUser(const QString &language, const QString &part, const QString &key,
               const QString &lemma, const QString &english, const QJsonObject &features,
               const QHash<QString, QStringList> &forms, QString &error);
+bool exportLanguageCsv(const QString &language, bool includePackWords,
+                       const QString &destination, QString &error);
+bool importLanguageCsv(const QString &language, const QString &source,
+                       int &added, int &skipped, QString &error);
 }
