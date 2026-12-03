@@ -23,6 +23,8 @@ struct LanguagePack {
     int sortOrder = 100;
     QVector<PackMode> modes;
     QJsonObject definition;
+    QString sentenceExtensionPath;
+    QJsonObject sentenceExtension;
     int formSlotCount = 0;
 };
 

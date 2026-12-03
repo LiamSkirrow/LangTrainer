@@ -2,6 +2,7 @@
 
 #include "fluency.h"
 #include "packdata.h"
+#include "wordentry.h"
 
 #include <QByteArray>
 #include <QDateTime>
@@ -290,6 +291,13 @@ bool parseCsv(const QByteArray &bytes, QVector<QStringList> &rows, QString &erro
 QSet<QString> requiredSlots(const QJsonObject &pack, const VocabEntry &entry)
 {
     QSet<QString> required;
+    if (!WordEntry::definition(pack, entry.part).isEmpty()) {
+        QString error;
+        for (const EntryFormSlot &slot : WordEntry::requiredSlots(pack, entry.part,
+                                                           entry.features, error))
+            required.insert(slot.id);
+        return required;
+    }
     const QJsonObject sets = pack.value(QStringLiteral("form_sets")).toObject();
     for (auto it = sets.begin(); it != sets.end(); ++it) {
         const QJsonObject set = it.value().toObject();
@@ -597,9 +605,13 @@ bool VocabularyStore::importLanguageCsv(const QString &language, const QString &
             error = QStringLiteral("CSV row %1 does not have the required form slots.").arg(line);
             return false;
         }
-        if ((entry.part == QLatin1String("noun") &&
+        QString entryError;
+        const QJsonObject entrySpec = WordEntry::definition(pack, entry.part);
+        if ((!entrySpec.isEmpty() &&
+             !WordEntry::validateFeatures(entrySpec, entry.features, entryError)) ||
+            (entrySpec.isEmpty() && entry.part == QLatin1String("noun") &&
              entry.features.value(QStringLiteral("gender")).toString().isEmpty()) ||
-            (entry.part == QLatin1String("pronoun") &&
+            (entrySpec.isEmpty() && entry.part == QLatin1String("pronoun") &&
              !QStringList{QStringLiteral("personal"), QStringLiteral("possessive")}
                   .contains(entry.features.value(QStringLiteral("kind")).toString())) ||
             (entry.part == QLatin1String("preposition") &&
@@ -629,11 +641,12 @@ bool VocabularyStore::importLanguageCsv(const QString &language, const QString &
             }
             ++skipped;
         } else {
+            const QJsonObject entrySpec = WordEntry::definition(pack, entry.part);
             if (entry.english.trimmed().isEmpty()) {
                 error = QStringLiteral("New word %1 needs an English meaning.").arg(entry.key);
                 return false;
             }
-            if (entry.part == QLatin1String("noun")) {
+            if (entrySpec.isEmpty() && entry.part == QLatin1String("noun")) {
                 const QString gender = entry.features.value(QStringLiteral("gender")).toString();
                 const QString nounClass = entry.features.value(QStringLiteral("noun_class")).toString();
                 if (!QStringList{QStringLiteral("m"), QStringLiteral("f"), QStringLiteral("n")}

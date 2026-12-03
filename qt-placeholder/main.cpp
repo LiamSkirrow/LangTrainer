@@ -26,7 +26,9 @@
 #include "addworddialog.h"
 #include "customvocab.h"
 #include "packdata.h"
+#include "paradigmdrill.h"
 #include "vocabstore.h"
+#include "wordentry.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -44,6 +46,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QInputDialog>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMainWindow>
@@ -57,11 +60,14 @@
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <algorithm>
+#include <tuple>
 
 namespace {
 
@@ -296,9 +302,6 @@ private:
 
     static bool supportsLegacyMode(const QString &packId, const QString &modeId)
     {
-        if (modeId == QLatin1String("verb_conjugation"))
-            return QStringList{QStringLiteral("es-MX"), QStringLiteral("ru-RU"),
-                               QStringLiteral("de-DE"), QStringLiteral("pl-PL")}.contains(packId);
         if (modeId == QLatin1String("noun_declension") ||
             modeId == QLatin1String("prepositions"))
             return packId == QLatin1String("ru-RU") || packId == QLatin1String("de-DE") ||
@@ -313,6 +316,21 @@ private:
         return false;
     }
 
+    static bool isGenericVerbMode(const LanguagePack &pack, const PackMode &mode)
+    {
+        if (mode.engine != QLatin1String("paradigm")) return false;
+        for (const QJsonValue &value : pack.definition.value(QStringLiteral("modes")).toArray()) {
+            const QJsonObject declared = value.toObject();
+            if (declared.value(QStringLiteral("id")).toString() != mode.id) continue;
+            const QJsonArray words = declared.value(QStringLiteral("vocabulary")).toArray();
+            const QJsonArray forms = declared.value(QStringLiteral("form_sets")).toArray();
+            return words.size() == 1 && forms.size() == 1 &&
+                   words.first().toString() == QLatin1String("verb") &&
+                   forms.first().toString() == QLatin1String("verb");
+        }
+        return false;
+    }
+
     QGroupBox *createPracticeGroup(const LanguagePack &pack)
     {
         auto *group = new QGroupBox(QStringLiteral("%1 practice modes").arg(pack.displayName));
@@ -323,7 +341,8 @@ private:
         grid->setColumnStretch(1, 1);
         for (int row = 0; row < pack.modes.size(); ++row) {
             const PackMode &mode = pack.modes.at(row);
-            const bool supported = supportsLegacyMode(pack.id, mode.id);
+            const bool supported = isGenericVerbMode(pack, mode) ||
+                                   supportsLegacyMode(pack.id, mode.id);
             auto *button = addPracticeRow(grid, row, mode.title, mode.description,
                                           mode.action,
                                           mode.status == QLatin1String("ready") && supported);
@@ -338,8 +357,14 @@ private:
     void startPackMode(const QString &packId, const QString &modeId)
     {
         const QString language = packId;
-        if (modeId == QLatin1String("verb_conjugation")) startVerbPractice(language);
-        else if (modeId == QLatin1String("noun_declension")) startNounPractice(language);
+        for (const LanguagePack &pack : packs_)
+            if (pack.id == packId)
+                for (const PackMode &mode : pack.modes)
+                    if (mode.id == modeId && isGenericVerbMode(pack, mode)) {
+                        startVerbPractice(language, modeId);
+                        return;
+                    }
+        if (modeId == QLatin1String("noun_declension")) startNounPractice(language);
         else if (modeId == QLatin1String("prepositions")) {
             if (packId == QLatin1String("de-DE")) startGermanPrepositionPractice();
             else startPrepositionPractice(language);
@@ -562,11 +587,11 @@ private:
         exercise.exec();
     }
 
-    void startVerbPractice(const QString &language)
+    void startVerbPractice(const QString &language, const QString &modeId)
     {
-        VerbCatalog catalog;
+        ParadigmSpec spec;
         QString error;
-        if (!loadVerbCatalog(language, catalog, error)) {
+        if (!loadParadigmSpec(language, modeId, spec, error)) {
             QMessageBox::critical(this, "Vocabulary error", error);
             return;
         }
@@ -576,19 +601,23 @@ private:
         verbConfig.instruction = "Check verbs to practise. Highlight one to view its forms.";
         verbConfig.searchPlaceholder = "Search verbs or English meanings...";
         verbConfig.itemName = "verbs";
-        verbConfig.settingsKey = language + QStringLiteral("/verbConjugation/selectedVerbs");
+        const QString settingsPrefix = modeId == QLatin1String("verb_conjugation")
+            ? QStringLiteral("verbConjugation") : modeId;
+        verbConfig.settingsKey = language + QLatin1Char('/') + settingsPrefix
+            + QStringLiteral("/selectedVerbs");
         verbConfig.continueLabel = "Next: tenses";
         verbConfig.detailsLabel = "View forms...";
-        verbConfig.showDetails = [&catalog](const QString &verb, QWidget *parent) {
-            VerbFormsDialog forms(catalog, verb, parent);
-            forms.exec();
+        verbConfig.showDetails = [&spec](const QString &verb, QWidget *parent) {
+            showParadigmForms(spec, verb, parent);
         };
-        QStringList sortedVerbs = catalog.verbs;
-        sortedVerbs.sort(Qt::CaseInsensitive);
-        for (const QString &verb : sortedVerbs) {
-            const auto summary = summarizeVerb(fluency_, catalog, verb);
+        QVector<VocabEntry> sortedVerbs = spec.words;
+        std::sort(sortedVerbs.begin(), sortedVerbs.end(), [](const VocabEntry &a, const VocabEntry &b) {
+            return a.lemma.compare(b.lemma, Qt::CaseInsensitive) < 0;
+        });
+        for (const VocabEntry &verb : sortedVerbs) {
+            const auto summary = summarizeParadigmWord(spec, verb, fluency_);
             verbConfig.options.append(
-                {verb, QStringLiteral("%1 — %2").arg(verb, catalog.english.value(verb)),
+                {verb.key, QStringLiteral("%1 — %2").arg(verb.lemma, verb.english),
                  summary.strongText(), summary.triedText()});
         }
         SelectionDialog verbs(verbConfig, this);
@@ -600,15 +629,23 @@ private:
         tenseConfig.instruction = "Choose the tenses for this practice session.";
         tenseConfig.searchPlaceholder = "Search tenses...";
         tenseConfig.itemName = "tenses";
-        tenseConfig.settingsKey = language + QStringLiteral("/verbConjugation/selectedTenses");
+        tenseConfig.settingsKey = language + QLatin1Char('/') + settingsPrefix
+            + QStringLiteral("/selectedTenses");
         tenseConfig.continueLabel = "Start practice";
-        for (const QString &tense : catalog.tenses)
-            tenseConfig.options.append({tense, tenseName(language, tense)});
+        QStringList tenseValues;
+        const QString primary = spec.dimensions.value(0);
+        for (const ParadigmSlot &slot : spec.formSlots) {
+            const QString tense = slot.features.value(primary);
+            if (!tenseValues.contains(tense)) tenseValues.append(tense);
+        }
+        for (const QString &tense : tenseValues)
+            tenseConfig.options.append({tense, packFeatureLabel(language, primary, tense)});
         SelectionDialog tenses(tenseConfig, this);
         if (tenses.exec() != QDialog::Accepted)
             return;
 
-        VerbExerciseDialog exercise(catalog, verbs.selectedValues(), tenses.selectedValues(), this);
+        ParadigmExerciseDialog exercise(spec, buildParadigmDeck(
+            spec, verbs.selectedValues(), tenses.selectedValues()), this);
         exercise.exec();
     }
 
@@ -825,6 +862,17 @@ int main(int argc, char *argv[])
                              QStringList{QStringLiteral("dative")});
         QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("langtrainer"));
         MainWindow modeSmoke;
+        bool foundGermanExtension = false;
+        for (const LanguagePack &pack : discoverLanguagePacks().packs)
+            if (pack.id == QLatin1String("de-DE") &&
+                pack.sentenceExtensionPath.endsWith(QLatin1String("sentence-templates.yaml")) &&
+                pack.sentenceExtension.value(QStringLiteral("schema_version")).toInt() == 1 &&
+                pack.sentenceExtension.value(QStringLiteral("templates")).toArray().isEmpty())
+                foundGermanExtension = true;
+        if (!foundGermanExtension) {
+            qCritical() << "German sentence extension placeholder did not load.";
+            return 1;
+        }
         if (packFeatureLabel(QStringLiteral("de-DE"), QStringLiteral("tense"),
                              QStringLiteral("simple_past")) != QStringLiteral("Simple past (Präteritum)") ||
             regularGermanAdjectiveForm(QStringLiteral("gut"), QStringLiteral("none"),
@@ -849,6 +897,81 @@ int main(int argc, char *argv[])
             packPicker->findData(QStringLiteral("de-DE")) < 0 ||
             packPicker->findData(QStringLiteral("es-MX")) < 0) {
             qCritical() << "Runtime language packs did not populate the language selector.";
+            return 1;
+        }
+        for (const auto &sample : {
+                 std::make_tuple(QStringLiteral("es-MX"), QStringLiteral("verb"), QJsonObject(), 70),
+                 std::make_tuple(QStringLiteral("ru-RU"), QStringLiteral("noun"),
+                                 QJsonObject{{QStringLiteral("gender"), QStringLiteral("f")}}, 6),
+                 std::make_tuple(QStringLiteral("de-DE"), QStringLiteral("noun"),
+                                 QJsonObject{{QStringLiteral("gender"), QStringLiteral("f")}}, 8),
+                 std::make_tuple(QStringLiteral("de-DE"), QStringLiteral("pronoun"),
+                                 QJsonObject{{QStringLiteral("kind"), QStringLiteral("personal")}}, 4),
+                 std::make_tuple(QStringLiteral("de-DE"), QStringLiteral("pronoun"),
+                                 QJsonObject{{QStringLiteral("kind"), QStringLiteral("possessive")}}, 32),
+                 std::make_tuple(QStringLiteral("de-DE"), QStringLiteral("adjective"),
+                                 QJsonObject{{QStringLiteral("stem"), QStringLiteral("gut")}}, 48),
+                 std::make_tuple(QStringLiteral("pl-PL"), QStringLiteral("noun"),
+                                 QJsonObject{{QStringLiteral("noun_class"), QStringLiteral("f")},
+                                             {QStringLiteral("gender"), QStringLiteral("f")}}, 14),
+                 std::make_tuple(QStringLiteral("pl-PL"), QStringLiteral("adjective"), QJsonObject(), 42)}) {
+            QJsonObject definition;
+            QString entryError;
+            if (!VocabularyStore::definition(std::get<0>(sample), definition, entryError) ||
+                WordEntry::requiredSlots(definition, std::get<1>(sample),
+                    std::get<2>(sample), entryError).size() != std::get<3>(sample)) {
+                qCritical().noquote() << "Pack-driven Add word forms are incomplete:"
+                                      << std::get<0>(sample) << std::get<1>(sample) << entryError;
+                return 1;
+            }
+        }
+        QJsonObject spanishEntryPack, germanEntryPack;
+        QString entryError;
+        if (!VocabularyStore::definition(QStringLiteral("es-MX"), spanishEntryPack, entryError) ||
+            !VocabularyStore::definition(QStringLiteral("de-DE"), germanEntryPack, entryError)) {
+            qCritical().noquote() << entryError;
+            return 1;
+        }
+        const auto spanishSlots = WordEntry::requiredSlots(spanishEntryPack,
+            QStringLiteral("verb"), {}, entryError);
+        const auto germanNounSlots = WordEntry::requiredSlots(germanEntryPack,
+            QStringLiteral("noun"),
+            QJsonObject{{QStringLiteral("gender"), QStringLiteral("m")}}, entryError);
+        const auto findEntrySlot = [](const QVector<EntryFormSlot> &forms, const QString &id) {
+            for (const EntryFormSlot &form : forms) if (form.id == id) return form;
+            return EntryFormSlot();
+        };
+        if (WordEntry::suggestion(spanishEntryPack, WordEntry::definition(
+                spanishEntryPack, QStringLiteral("verb")), {}, QStringLiteral("hablar"),
+                findEntrySlot(spanishSlots, QStringLiteral("verb.present.1psing")))
+                    != QLatin1String("hablo") ||
+            WordEntry::suggestion(germanEntryPack, WordEntry::definition(
+                germanEntryPack, QStringLiteral("noun")),
+                QJsonObject{{QStringLiteral("gender"), QStringLiteral("m")}},
+                QStringLiteral("Hund"),
+                findEntrySlot(germanNounSlots, QStringLiteral("noun.singular.nominative")))
+                    != QLatin1String("der Hund")) {
+            qCritical() << "Pack-driven offline word suggestions failed.";
+            return 1;
+        }
+        AddWordDialog wizardSmoke(QStringLiteral("de-DE"));
+        auto *wordType = wizardSmoke.findChild<QComboBox *>(QStringLiteral("wordType"));
+        auto *wordForms = wizardSmoke.findChild<QTableWidget *>(QStringLiteral("wordForms"));
+        if (!wordType || !wordForms || wordType->count() != 4 ||
+            wordType->findData(QStringLiteral("pronoun")) < 0) {
+            qCritical() << "Pack-driven Add word types did not populate the wizard.";
+            return 1;
+        }
+        wordType->setCurrentIndex(wordType->findData(QStringLiteral("pronoun")));
+        if (wordForms->rowCount() != 4) {
+            qCritical() << "Personal pronoun form rows did not appear in Add word.";
+            return 1;
+        }
+        for (auto *choice : wizardSmoke.findChildren<QComboBox *>())
+            if (choice->findData(QStringLiteral("possessive")) >= 0)
+                choice->setCurrentIndex(choice->findData(QStringLiteral("possessive")));
+        if (wordForms->rowCount() != 32) {
+            qCritical() << "The pronoun family did not change required Add word forms.";
             return 1;
         }
         packPicker->setCurrentIndex(packPicker->findData(QStringLiteral("de-DE")));
@@ -1029,6 +1152,31 @@ int main(int argc, char *argv[])
             int cardsPerVerb = 0;
             for (const QString &tense : catalog.tenses)
                 cardsPerVerb += catalog.subjectsForTense(tense).size();
+            ParadigmSpec paradigm;
+            if (!loadParadigmSpec(language, QStringLiteral("verb_conjugation"),
+                                  paradigm, error) ||
+                paradigm.words.size() != catalog.verbs.size() ||
+                paradigm.formSlots.size() != cardsPerVerb) {
+                qCritical().noquote() << "Generic verb paradigm differs from legacy catalog:" << language << error;
+                return 1;
+            }
+            const QVector<ParadigmCard> cards = buildParadigmDeck(
+                paradigm, {catalog.verbs.first()}, catalog.tenses);
+            if (cards.size() != cardsPerVerb) {
+                qCritical() << "Generic verb deck has the wrong card count:" << language;
+                return 1;
+            }
+            for (const ParadigmCard &card : cards) {
+                const QString tense = card.features.value(QStringLiteral("tense"));
+                const QString subject = card.features.value(QStringLiteral("subject"));
+                const QString legacy = catalog.forms.value(
+                    QStringLiteral("Verbs-%1-%2").arg(tense, subject)).value(card.key);
+                if (card.answers.isEmpty() || card.answers.first() != legacy ||
+                    card.fluencyKey != FluencyKey::verb(tense, subject)) {
+                    qCritical() << "Generic verb form or fluency key differs:" << language << card.slotId;
+                    return 1;
+                }
+            }
             qInfo().noquote() << QStringLiteral("Loaded %1 %2 verbs, %3 tenses, and %4 cards per verb.")
                                      .arg(catalog.verbs.size()).arg(language)
                                      .arg(catalog.tenses.size()).arg(cardsPerVerb);
@@ -1200,8 +1348,16 @@ int main(int argc, char *argv[])
                     return;
                 }
         };
-        VerbExerciseDialog verbFluency(germanVerbs, {QStringLiteral("sehen")},
-                                      {germanVerbs.tenses.first()});
+        ParadigmSpec germanVerbSpec;
+        QString paradigmError;
+        if (!loadParadigmSpec(QStringLiteral("de-DE"), QStringLiteral("verb_conjugation"),
+                              germanVerbSpec, paradigmError)) {
+            qCritical().noquote() << paradigmError;
+            return 1;
+        }
+        ParadigmExerciseDialog verbFluency(germanVerbSpec, buildParadigmDeck(
+            germanVerbSpec, {QStringLiteral("sehen")},
+            {QStringLiteral("present")}));
         reveal(verbFluency);
         FluencyStore currentFluency;
         if (currentFluency.wordRating(QStringLiteral("de-DE"), QStringLiteral("verb"),
@@ -1209,8 +1365,12 @@ int main(int argc, char *argv[])
             qCritical() << "Verb reveal did not record a fluency miss.";
             return 1;
         }
-        const auto verbSummary = summarizeVerb(currentFluency, germanVerbs,
-                                               QStringLiteral("sehen"));
+        const auto verbWord = std::find_if(germanVerbSpec.words.cbegin(),
+            germanVerbSpec.words.cend(), [](const VocabEntry &word) {
+                return word.key == QLatin1String("sehen");
+            });
+        const auto verbSummary = summarizeParadigmWord(germanVerbSpec, *verbWord,
+                                                       currentFluency);
         if (verbSummary.total != 32 || verbSummary.tried != 1 || verbSummary.strong != 0) {
             qCritical() << "Verb summary did not account for untried tenses.";
             return 1;
@@ -1491,7 +1651,8 @@ int main(int argc, char *argv[])
             for (const QString &tense : spanishVerbs.tenses)
                 for (const QString &subject : spanishVerbs.subjectsForTense(tense)) {
                     const QString key = QStringLiteral("Verbs-%1-%2").arg(tense, subject);
-                    verb.forms.insert(key, spanishVerbs.forms.value(key).value(QStringLiteral("hablar")));
+                    verb.forms.insert(VocabularyStore::slotForLegacyForm(QStringLiteral("verb"), key),
+                                      {spanishVerbs.forms.value(key).value(QStringLiteral("hablar"))});
                 }
             CustomWord incomplete = verb;
             incomplete.forms.remove(incomplete.forms.cbegin().key());
@@ -1513,11 +1674,12 @@ int main(int argc, char *argv[])
                 return 1;
             }
             CustomWord noun{QStringLiteral("de-DE"), QStringLiteral("noun"),
-                            QStringLiteral("Probe"), QStringLiteral("test"), QStringLiteral("f"), {}};
+                            QStringLiteral("Probe"), QStringLiteral("test"),
+                            QJsonObject{{QStringLiteral("gender"), QStringLiteral("f")}}, {}};
             for (const QString &number : adjectives.nouns.numbers)
                 for (const QString &caseKey : adjectives.nouns.cases)
-                    noun.forms.insert(number + QLatin1Char('-') + caseKey,
-                        adjectives.nouns.form(QStringLiteral("Zeit"), caseKey, number));
+                    noun.forms.insert(QStringLiteral("noun.%1.%2").arg(number, caseKey),
+                        {adjectives.nouns.form(QStringLiteral("Zeit"), caseKey, number)});
             if (!CustomVocabulary::save(noun, error)) {
                 qCritical().noquote() << "Could not save custom noun:" << error;
                 return 1;
@@ -1531,13 +1693,14 @@ int main(int argc, char *argv[])
             }
             CustomWord adjective{QStringLiteral("de-DE"), QStringLiteral("adjective"),
                                  QStringLiteral("probehaft"), QStringLiteral("test-like"),
-                                 QStringLiteral("probehaft"), {}};
+                                 QJsonObject{{QStringLiteral("stem"), QStringLiteral("probehaft")}}, {}};
             for (const QString &pattern : adjectivePatterns())
                 for (const QString &caseKey : adjectives.nouns.cases)
                     for (const QString &referent : adjectiveReferents())
-                        adjective.forms.insert(pattern + QLatin1Char('-') + caseKey +
-                            QLatin1Char('-') + referent,
-                            regularGermanAdjectiveForm(adjective.detail, pattern, caseKey, referent));
+                        adjective.forms.insert(QStringLiteral("adjective.%1.%2.%3")
+                            .arg(pattern, caseKey, referent),
+                            {regularGermanAdjectiveForm(adjective.features.value(
+                                QStringLiteral("stem")).toString(), pattern, caseKey, referent)});
             if (!CustomVocabulary::save(adjective, error)) {
                 qCritical().noquote() << "Could not save custom adjective:" << error;
                 return 1;
@@ -1561,10 +1724,10 @@ int main(int argc, char *argv[])
             }
             CustomWord pronoun{QStringLiteral("de-DE"), QStringLiteral("pronoun"),
                                QStringLiteral("probe_pronoun"), QStringLiteral("test pronoun"),
-                               QStringLiteral("personal"), {}};
+                               QJsonObject{{QStringLiteral("kind"), QStringLiteral("personal")}}, {}};
             for (const QString &caseKey : pronouns.cases)
-                pronoun.forms.insert(QStringLiteral("personal-%1").arg(caseKey),
-                    pronouns.answers(QStringLiteral("personal-ich"), caseKey).first());
+                pronoun.forms.insert(QStringLiteral("personal_pronoun.%1").arg(caseKey),
+                    {pronouns.answers(QStringLiteral("personal-ich"), caseKey).first()});
             if (!CustomVocabulary::save(pronoun, error)) {
                 qCritical().noquote() << "Could not save custom pronoun:" << error;
                 return 1;
@@ -1579,7 +1742,9 @@ int main(int argc, char *argv[])
             CustomWord polishAdjective{QStringLiteral("pl-PL"), QStringLiteral("adjective"),
                                        QStringLiteral("testowy_custom"), QStringLiteral("test"), {}, {}};
             for (auto it = polishAdjectives.forms.cbegin(); it != polishAdjectives.forms.cend(); ++it)
-                polishAdjective.forms.insert(it.key(), it.value().value(QStringLiteral("dobry")));
+                polishAdjective.forms.insert(VocabularyStore::slotForLegacyForm(
+                    QStringLiteral("adjective"), it.key()),
+                    {it.value().value(QStringLiteral("dobry"))});
             if (!CustomVocabulary::save(polishAdjective, error)) {
                 qCritical().noquote() << "Could not save custom Polish adjective:" << error;
                 return 1;

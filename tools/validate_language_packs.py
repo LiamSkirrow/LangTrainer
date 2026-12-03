@@ -16,6 +16,7 @@ from yaml.tokens import (AliasToken, AnchorToken, FlowMappingEndToken,
 
 ID = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 LANGUAGE_ID = re.compile(r"^[a-z]{2,3}(?:-[A-Z][A-Za-z0-9]{1,7})*$")
+EXTENSION_FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.yaml$")
 ENGINES = {"paradigm", "governed_phrase", "sentence", "audio"}
 STATUSES = {"ready", "planned"}
 ANSWER_FIELDS = {
@@ -122,7 +123,7 @@ def morphology(value: object, path: str) -> None:
     fail(path, "expected nested mapping, string, or nonempty string list")
 
 
-def validate(path: Path) -> tuple[str, int, int]:
+def read_yaml_subset(path: Path) -> object:
     try:
         source = path.read_text(encoding="utf-8")
     except OSError as exc:
@@ -145,16 +146,33 @@ def validate(path: Path) -> tuple[str, int, int]:
             ):
                 fail(f"{path}:line {token.start_mark.line + 1}",
                      "only empty inline mappings ({}) are supported")
-        pack = yaml.load(source, Loader=UniqueKeyLoader)
+        return yaml.load(source, Loader=UniqueKeyLoader)
     except yaml.YAMLError as exc:
         raise PackError(f"{path}: invalid YAML: {exc}") from exc
+
+
+def validate(path: Path) -> tuple[str, int, int]:
+    pack = read_yaml_subset(path)
     root = str(path)
     pack = mapping(pack, root, {
         "schema_version", "language", "parts_of_speech", "features",
         "form_sets", "modes", "keyboard", "answer",
-    }, {"morphology"})
+    }, {"morphology", "word_entry", "sentence_extension"})
     if type(pack["schema_version"]) is not int or pack["schema_version"] != 1:
         fail(f"{root}.schema_version", "expected version 1")
+    if "sentence_extension" in pack:
+        name = string(pack["sentence_extension"], f"{root}.sentence_extension")
+        if not EXTENSION_FILE.fullmatch(name):
+            fail(f"{root}.sentence_extension", "expected a YAML filename in the pack directory")
+        extension_path = path.parent / name
+        if not extension_path.exists() or not extension_path.resolve().is_relative_to(path.parent.resolve()):
+            fail(f"{root}.sentence_extension", "file must exist inside the pack directory")
+        extension = mapping(read_yaml_subset(extension_path), str(extension_path),
+                            {"schema_version", "templates"})
+        if type(extension["schema_version"]) is not int or extension["schema_version"] != 1:
+            fail(f"{extension_path}.schema_version", "expected version 1")
+        if extension["templates"] != []:
+            fail(f"{extension_path}.templates", "version 1 currently requires an empty list")
 
     language = mapping(pack["language"], f"{root}.language",
                        {"id", "display_name", "autonym", "locale"},
@@ -230,6 +248,72 @@ def validate(path: Path) -> tuple[str, int, int]:
                 slots.add(slot_id)
                 if len(slots) > 10_000:
                     fail(where, "too many form slots (maximum 10,000)")
+
+    if "word_entry" in pack:
+        entries = labeled_mapping(pack["word_entry"], f"{root}.word_entry")
+        for part, raw_entry in entries.items():
+            where = f"{root}.word_entry.{part}"
+            if part not in parts:
+                fail(where, "unknown word type")
+            entry = mapping(raw_entry, where, set(),
+                            {"form_sets", "form_sets_by", "fields", "hints", "suggestions"})
+            selected = []
+            if "form_sets" in entry:
+                selected.extend(ids(entry["form_sets"], f"{where}.form_sets"))
+            if "form_sets_by" in entry:
+                by = mapping(entry["form_sets_by"], f"{where}.form_sets_by",
+                             {"feature", "values"})
+                selector = identifier(by["feature"], f"{where}.form_sets_by.feature")
+                values = labeled_mapping(by["values"], f"{where}.form_sets_by.values")
+                for value, set_id in values.items():
+                    identifier(value, f"{where}.form_sets_by.values")
+                    selected.append(identifier(set_id, f"{where}.form_sets_by.values.{value}"))
+            if not selected:
+                fail(where, "requires form_sets or form_sets_by")
+            for set_id in selected:
+                if set_id not in form_sets or form_sets[set_id]["part_of_speech"] != part:
+                    fail(where, f"unknown or incompatible form set {set_id!r}")
+            fields = entry.get("fields", {})
+            if not isinstance(fields, dict):
+                fail(f"{where}.fields", "expected a mapping")
+            if "form_sets_by" in entry and selector not in fields:
+                fail(where, "form-set selector must be an entry field")
+            for field_id, raw_field in fields.items():
+                field_where = f"{where}.fields.{field_id}"
+                identifier(field_id, field_where)
+                field = mapping(raw_field, field_where, {"label"},
+                                {"options", "type", "default", "derive_from", "values"})
+                string(field["label"], f"{field_where}.label")
+                kinds = sum(["options" in field, "derive_from" in field,
+                             field.get("type") == "text"])
+                if kinds != 1:
+                    fail(field_where, "choose options, derived value, or text")
+                if "options" in field:
+                    options = labeled_mapping(field["options"], f"{field_where}.options")
+                    for key, label in options.items():
+                        identifier(key, f"{field_where}.options")
+                        string(label, f"{field_where}.options.{key}")
+                if "derive_from" in field:
+                    source = identifier(field["derive_from"], f"{field_where}.derive_from")
+                    if source not in fields:
+                        fail(field_where, "unknown derivation source")
+                    values = labeled_mapping(field.get("values"), f"{field_where}.values")
+                    for key, value in values.items():
+                        identifier(key, f"{field_where}.values")
+                        identifier(value, f"{field_where}.values.{key}")
+                if "default" in field and field["default"] != "lemma":
+                    fail(f"{field_where}.default", "only lemma is supported")
+            if "hints" in entry:
+                string(entry["hints"], f"{where}.hints")
+            for index, raw_rule in enumerate(entry.get("suggestions", [])):
+                rule_where = f"{where}.suggestions[{index}]"
+                rule = mapping(raw_rule, rule_where, {"when", "template"})
+                if not isinstance(rule["when"], dict):
+                    fail(f"{rule_where}.when", "expected a mapping")
+                for key, value in rule["when"].items():
+                    identifier(key, f"{rule_where}.when")
+                    identifier(value, f"{rule_where}.when.{key}")
+                string(rule["template"], f"{rule_where}.template")
 
     modes = pack["modes"]
     if not isinstance(modes, list) or not modes:

@@ -4,8 +4,9 @@ This is the version 1 contract for external language definitions. The sample
 packs live under `language-packs/<language-id>/pack.yaml`. They describe the
 four currently visible languages and modes, including planned modes. The Qt
 application loads these packs at runtime for its language selector and
-practice-mode rows. Vocabulary is read from each pack's `vocabulary.sqlite`;
-the existing exercise dialogs remain language-specific for now.
+practice-mode rows. Vocabulary is read from each pack's `vocabulary.sqlite`.
+Verb conjugation runs through a generic paradigm dialog; the remaining exercise
+dialogs still use language-specific adapters.
 
 ## Pack layout
 
@@ -16,6 +17,7 @@ language-packs/
     vocabulary.sqlite
   de-DE/
     pack.yaml
+    sentence-templates.yaml
     vocabulary.sqlite
 ```
 
@@ -33,6 +35,8 @@ The manifest currently has these required top-level fields:
 | `keyboard` | Rows of characters for the on-screen input aid. |
 | `answer` | Default Unicode, whitespace, case, diacritic, and final-period policy. |
 | `morphology` | Optional lookup tables for current drill adapters and offline suggestions. |
+| `word_entry` | Optional Add word fields, form-set selection, hints, and offline suggestions. |
+| `sentence_extension` | Optional filename of a sentence-template extension in the same pack directory. |
 
 The validator rejects unknown fields. Breaking contract changes need a schema
 version and migration policy. Use quoted YAML strings for words that
@@ -97,6 +101,54 @@ by the groups. The SQLite `forms` table relates a word ID and slot ID to
 one or more accepted surface strings. A surface string may contain multiple
 words, such as a German article and noun or a separable verb form.
 
+## Add word definitions
+
+`word_entry` controls which word types appear in **Add word**. Each entry names
+its required `form_sets`; types without an entry are unavailable in the wizard.
+The wizard generates one editable row per slot, requires every answer, and
+saves the word in the user's SQLite database. A pack can also supply metadata
+fields and optional suggestions:
+
+```yaml
+word_entry:
+  noun:
+    form_sets: [noun]
+    hints: Enter the declined noun alone.
+    fields:
+      gender:
+        label: Gender
+        options:
+          m: Masculine
+          f: Feminine
+    suggestions:
+      - when:
+          number: singular
+          case: nominative
+        template: "{lemma}"
+```
+
+A field can use `options` for a dropdown or `type: text` for free text. A text
+field may set `default: lemma`. A derived field uses `derive_from` and a
+`values` mapping instead of a visible control. For word families with
+different paradigms, `form_sets_by` chooses a form set from a field value:
+
+```yaml
+form_sets_by:
+  feature: kind
+  values:
+    personal: personal_pronoun
+    possessive: possessive_pronoun
+```
+
+Suggestions fill empty cells only. `when` matches slot dimensions or word
+metadata; an empty `{}` matches every slot. Templates can use `{lemma}`, a
+metadata or dimension ID such as `{stem}` or `{subject}`, and
+`{lemma_drop_2}` / `{lemma_last_2}` for regular endings. A lookup token reads
+the pack's `morphology` table, for example
+`{lookup:adjective_endings:article_pattern:case:referent}`. A missing lookup
+leaves the cell blank. These are editing aids; every suggestion should be
+reviewed before saving. Online lookup remains a placeholder.
+
 ## Modes and prompts
 
 Modes appear in YAML order. `status: planned` means the row is visible but
@@ -107,13 +159,35 @@ field IDs to display labels. Field IDs may be feature IDs, word-type IDs, or
 `lemma`, `meaning`, `sentence`, and `preposition`. A mode can override any part
 of the pack's `answer` policy.
 
-These declarations establish the interface for later generic drill work.
-The existing language-specific exercise dialogs still provide the exercise
-logic for the four shipped packs. Modes in a newly supplied language pack are
-listed but disabled until the generic exercise engine is implemented. The
-sentence structure language and its
-optional included rules file are reserved for the future sentence stage;
-version 1 deliberately does not define executable grammar syntax.
+The verb paradigm engine currently supports a ready mode with exactly one
+`vocabulary: [verb]` entry and one matching `form_sets: [verb]` entry. It
+generates cards from that form set's slots, uses the mode's prompt labels and
+the pack's keyboard and answer policy, and records form fluency under the
+dimension values. Other modes in a newly supplied language pack are listed
+but disabled until their generic exercise engines are implemented.
+
+## Sentence extension placeholder
+
+A pack can include a separate file for future custom sentence structures by
+setting `sentence_extension` to a `.yaml` filename in its `pack.yaml`:
+
+```yaml
+sentence_extension: sentence-templates.yaml
+```
+
+The file must sit beside `pack.yaml`. LangTrainer loads and validates it when
+discovering the pack, and exposes its parsed contents on the runtime pack
+object. For now, its only supported content is:
+
+```yaml
+schema_version: 1
+templates: []
+```
+
+The list must remain empty until the template syntax and sentence engine are
+designed. The existing German sentence drill continues to use its current
+curated cards and generator; this file does not change its exercises. Pack
+overrides must include the referenced extension file.
 
 `morphology` currently holds nested string lookup tables for the shipped
 adapters: German adjective endings and determiners, Polish adjective noun-class
@@ -154,9 +228,9 @@ A higher-priority pack with the same language ID replaces the lower-priority
 copy. An invalid higher-priority pack is reported and is **not** silently
 replaced by a lower-priority one. Changing a manifest's mode labels or rows is
 visible the next time that language is selected; restart to discover a new
-pack directory. Until the exercise refactor, changing form dimensions in a
-manifest does not change the old drill dialogs. A replacement pack must include
-its `vocabulary.sqlite` beside `pack.yaml`.
+pack directory. Changing form dimensions in a manifest changes verb cards;
+other drill dialogs still use their current adapters. A replacement pack must include
+its `vocabulary.sqlite` and any referenced sentence extension beside `pack.yaml`.
 
 ## Vocabulary storage
 

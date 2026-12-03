@@ -1,16 +1,13 @@
 #include "addworddialog.h"
 
-#include "adjectivedata.h"
-#include "noundata.h"
-#include "polishadjectivedata.h"
-#include "pronoundata.h"
-#include "verbdata.h"
+#include "customvocab.h"
 #include "packdata.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -32,44 +29,31 @@ AddWordDialog::AddWordDialog(const QString &defaultLanguage, QWidget *parent)
 
     auto *fields = new QFormLayout;
     language_ = new QComboBox;
+    language_->setObjectName(QStringLiteral("wordLanguage"));
     for (const LanguagePack &pack : discoverLanguagePacks().packs)
         language_->addItem(pack.displayName, pack.id);
     const int defaultIndex = language_->findData(defaultLanguage);
     if (defaultIndex >= 0) language_->setCurrentIndex(defaultIndex);
     fields->addRow(QStringLiteral("Language:"), language_);
     type_ = new QComboBox;
+    type_->setObjectName(QStringLiteral("wordType"));
     fields->addRow(QStringLiteral("Word type:"), type_);
     lemma_ = new QLineEdit;
+    lemma_->setObjectName(QStringLiteral("wordLemma"));
     fields->addRow(QStringLiteral("Dictionary form:"), lemma_);
     english_ = new QLineEdit;
+    english_->setObjectName(QStringLiteral("wordMeaning"));
     fields->addRow(QStringLiteral("English meaning:"), english_);
-    family_ = new QComboBox;
-    family_->addItem(QStringLiteral("Personal"), QStringLiteral("personal"));
-    family_->addItem(QStringLiteral("Possessive"), QStringLiteral("possessive"));
-    familyLabel_ = new QLabel(QStringLiteral("Pronoun family:"));
-    fields->addRow(familyLabel_, family_);
-    gender_ = new QComboBox;
-    gender_->addItem(QStringLiteral("Masculine"), QStringLiteral("m"));
-    gender_->addItem(QStringLiteral("Feminine"), QStringLiteral("f"));
-    gender_->addItem(QStringLiteral("Neuter"), QStringLiteral("n"));
-    genderLabel_ = new QLabel(QStringLiteral("Gender:"));
-    fields->addRow(genderLabel_, gender_);
-    nounClass_ = new QComboBox;
-    for (const QString &value : {QStringLiteral("m_personal"), QStringLiteral("m_animate"),
-                                 QStringLiteral("m_inanimate"), QStringLiteral("f"), QStringLiteral("n")})
-        nounClass_->addItem(polishNounClassName(value), value);
-    classLabel_ = new QLabel(QStringLiteral("Noun class:"));
-    fields->addRow(classLabel_, nounClass_);
-    stem_ = new QLineEdit;
-    stem_->setPlaceholderText(QStringLiteral("Usually the dictionary form"));
-    stemLabel_ = new QLabel(QStringLiteral("Adjective stem:"));
-    fields->addRow(stemLabel_, stem_);
+    layout->addLayout(fields);
+    metadataLayout_ = new QFormLayout;
+    layout->addLayout(metadataLayout_);
+
     source_ = new QComboBox;
     source_->addItem(QStringLiteral("Offline suggestions"), QStringLiteral("offline"));
     source_->addItem(QStringLiteral("Online lookup (planned)"), QStringLiteral("online"));
-    fields->addRow(QStringLiteral("Autocomplete:"), source_);
-    layout->addLayout(fields);
-
+    auto *sourceFields = new QFormLayout;
+    sourceFields->addRow(QStringLiteral("Autocomplete:"), source_);
+    layout->addLayout(sourceFields);
     sourceHint_ = new QLabel;
     sourceHint_->setWordWrap(true);
     layout->addWidget(sourceHint_);
@@ -77,6 +61,7 @@ AddWordDialog::AddWordDialog(const QString &defaultLanguage, QWidget *parent)
     formHint_->setWordWrap(true);
     layout->addWidget(formHint_);
     forms_ = new QTableWidget;
+    forms_->setObjectName(QStringLiteral("wordForms"));
     forms_->setColumnCount(2);
     forms_->setHorizontalHeaderLabels({QStringLiteral("Required form"), QStringLiteral("Answer")});
     forms_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -93,8 +78,6 @@ AddWordDialog::AddWordDialog(const QString &defaultLanguage, QWidget *parent)
             this, &AddWordDialog::updateTypes);
     connect(type_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &AddWordDialog::updateFields);
-    connect(family_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &AddWordDialog::updateForms);
     connect(source_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
         const bool offline = source_->currentData() == QLatin1String("offline");
         suggest_->setEnabled(offline);
@@ -108,175 +91,128 @@ AddWordDialog::AddWordDialog(const QString &defaultLanguage, QWidget *parent)
         "Local suggestions fill only predictable forms. Review every answer before saving."));
 }
 
+QJsonObject AddWordDialog::currentPack() const
+{
+    for (const LanguagePack &pack : discoverLanguagePacks().packs)
+        if (pack.id == language_->currentData().toString()) return pack.definition;
+    return {};
+}
+
+QJsonObject AddWordDialog::currentEntry() const
+{
+    return WordEntry::definition(currentPack(), type_->currentData().toString());
+}
+
 void AddWordDialog::updateTypes()
 {
     type_->blockSignals(true);
     type_->clear();
-    type_->addItem(QStringLiteral("Verb"), QStringLiteral("verb"));
-    if (language_->currentData().toString() != QLatin1String("es-MX"))
-        type_->addItem(QStringLiteral("Noun"), QStringLiteral("noun"));
-    if (language_->currentData().toString() == QLatin1String("de-DE") ||
-        language_->currentData().toString() == QLatin1String("pl-PL"))
-        type_->addItem(QStringLiteral("Adjective"), QStringLiteral("adjective"));
-    if (language_->currentData().toString() == QLatin1String("de-DE"))
-        type_->addItem(QStringLiteral("Pronoun"), QStringLiteral("pronoun"));
+    const QJsonObject pack = currentPack();
+    const QJsonObject entries = pack.value(QStringLiteral("word_entry")).toObject();
+    const QJsonObject names = pack.value(QStringLiteral("parts_of_speech")).toObject();
+    QStringList ordered;
+    for (const QJsonValue &value : pack.value(QStringLiteral("modes")).toArray())
+        for (const QJsonValue &part : value.toObject().value(QStringLiteral("vocabulary")).toArray()) {
+            const QString id = part.toString();
+            if (entries.contains(id) && !ordered.contains(id)) ordered.append(id);
+        }
+    for (auto it = entries.begin(); it != entries.end(); ++it)
+        if (!ordered.contains(it.key())) ordered.append(it.key());
+    for (const QString &part : ordered)
+        type_->addItem(names.value(part).toString(part), part);
     type_->blockSignals(false);
     updateFields();
 }
 
 void AddWordDialog::updateFields()
 {
-    const QString language = language_->currentData().toString();
-    const QString type = type_->currentData().toString();
-    const bool noun = type == QLatin1String("noun");
-    const bool pronoun = type == QLatin1String("pronoun");
-    const bool germanAdjective = language == QLatin1String("de-DE") &&
-                                  type == QLatin1String("adjective");
-    for (QWidget *widget : {static_cast<QWidget *>(family_), static_cast<QWidget *>(familyLabel_)}) widget->setVisible(pronoun);
-    for (QWidget *widget : {static_cast<QWidget *>(gender_), static_cast<QWidget *>(genderLabel_)})
-        widget->setVisible(noun && language != QLatin1String("pl-PL"));
-    for (QWidget *widget : {static_cast<QWidget *>(nounClass_), static_cast<QWidget *>(classLabel_)})
-        widget->setVisible(noun && language == QLatin1String("pl-PL"));
-    for (QWidget *widget : {static_cast<QWidget *>(stem_), static_cast<QWidget *>(stemLabel_)})
-        widget->setVisible(germanAdjective);
-    formHint_->setText(noun && language == QLatin1String("de-DE")
-        ? QStringLiteral("German noun answers include the definite article and capitalized noun, for example “der Mann”.")
-        : noun ? QStringLiteral("Enter the declined noun alone in each case and number.")
-        : pronoun ? QStringLiteral("Enter one accepted form for each case and use.")
-        : germanAdjective ? QStringLiteral("The stem and endings generate editable suggestions for all article patterns.")
-        : QStringLiteral("Enter exactly what should be accepted as the answer for each card."));
+    while (metadataLayout_->rowCount() > 0) metadataLayout_->removeRow(0);
+    metadataWidgets_.clear();
+    const QJsonObject fields = currentEntry().value(QStringLiteral("fields")).toObject();
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        const QJsonObject field = it.value().toObject();
+        if (field.contains(QStringLiteral("derive_from"))) continue;
+        QWidget *editor = nullptr;
+        const QJsonObject options = field.value(QStringLiteral("options")).toObject();
+        if (!options.isEmpty()) {
+            auto *choice = new QComboBox;
+            for (auto option = options.begin(); option != options.end(); ++option)
+                choice->addItem(option.value().toString(), option.key());
+            connect(choice, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                    this, &AddWordDialog::updateForms);
+            editor = choice;
+        } else {
+            auto *text = new QLineEdit;
+            if (field.value(QStringLiteral("default")).toString() == QLatin1String("lemma"))
+                text->setPlaceholderText(QStringLiteral("Defaults to the dictionary form"));
+            editor = text;
+        }
+        metadataWidgets_.insert(it.key(), editor);
+        metadataLayout_->addRow(field.value(QStringLiteral("label")).toString(it.key())
+                                + QLatin1Char(':'), editor);
+    }
+    formHint_->setText(currentEntry().value(QStringLiteral("hints")).toString(
+        QStringLiteral("Enter exactly what should be accepted as the answer for each card.")));
     updateForms();
 }
 
-QStringList AddWordDialog::expectedKeys(QString &error) const
+QJsonObject AddWordDialog::metadata() const
 {
-    QStringList keys;
-    const QString language = language_->currentData().toString();
-    const QString part = type_->currentData().toString();
-    if (part == QLatin1String("verb")) {
-        VerbCatalog catalog;
-        if (!loadVerbCatalog(language, catalog, error)) return {};
-        for (const QString &tense : catalog.tenses)
-            for (const QString &subject : catalog.subjectsForTense(tense))
-                keys.append(QStringLiteral("Verbs-%1-%2").arg(tense, subject));
-    } else if (part == QLatin1String("noun")) {
-        NounCatalog catalog;
-        if (!loadNounCatalog(language, catalog, error)) return {};
-        for (const QString &number : catalog.numbers)
-            for (const QString &caseKey : catalog.cases)
-                keys.append(number + QLatin1Char('-') + caseKey);
-    } else if (part == QLatin1String("pronoun")) {
-        PronounCatalog catalog;
-        if (!loadGermanPronounCatalog(catalog, error)) return {};
-        if (family_->currentData() == QLatin1String("personal")) {
-            for (const QString &caseKey : catalog.cases)
-                keys.append(QStringLiteral("personal-%1").arg(caseKey));
-        } else {
-            for (const QString &use : {QStringLiteral("before"), QStringLiteral("alone")})
-                for (const QString &referent : {QStringLiteral("m"), QStringLiteral("f"),
-                                                QStringLiteral("n"), QStringLiteral("pl")})
-                    for (const QString &caseKey : catalog.cases)
-                        keys.append(QStringLiteral("%1-%2-%3").arg(use, referent, caseKey));
+    QJsonObject result;
+    const QJsonObject fields = currentEntry().value(QStringLiteral("fields")).toObject();
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        const QJsonObject field = it.value().toObject();
+        if (field.contains(QStringLiteral("derive_from"))) continue;
+        QWidget *widget = metadataWidgets_.value(it.key());
+        if (auto *choice = qobject_cast<QComboBox *>(widget))
+            result.insert(it.key(), choice->currentData().toString());
+        else if (auto *text = qobject_cast<QLineEdit *>(widget)) {
+            QString value = text->text().trimmed();
+            if (value.isEmpty() && field.value(QStringLiteral("default")).toString() == QLatin1String("lemma"))
+                value = lemma_->text().trimmed();
+            result.insert(it.key(), value);
         }
-    } else if (language == QLatin1String("de-DE")) {
-        for (const QString &pattern : adjectivePatterns())
-            for (const QString &caseKey : {QStringLiteral("nominative"), QStringLiteral("accusative"),
-                                           QStringLiteral("dative"), QStringLiteral("genitive")})
-                for (const QString &referent : adjectiveReferents())
-                    keys.append(pattern + QLatin1Char('-') + caseKey + QLatin1Char('-') + referent);
-    } else if (language == QLatin1String("pl-PL")) {
-        NounCatalog catalog;
-        if (!loadNounCatalog(language, catalog, error)) return {};
-        for (const QString &number : catalog.numbers)
-            for (const QString &caseKey : catalog.cases) {
-                const QStringList classes = number == QLatin1String("plural")
-                    ? QStringList{QStringLiteral("m_personal"), QStringLiteral("other")}
-                    : QStringList{QStringLiteral("m_animate"), QStringLiteral("m_inanimate"),
-                                  QStringLiteral("f"), QStringLiteral("n")};
-                for (const QString &nounClass : classes)
-                    keys.append(number + QLatin1Char('-') + caseKey + QLatin1Char('-') + nounClass);
-            }
     }
-    return keys;
+    for (auto it = fields.begin(); it != fields.end(); ++it) {
+        const QJsonObject field = it.value().toObject();
+        const QString source = field.value(QStringLiteral("derive_from")).toString();
+        if (!source.isEmpty())
+            result.insert(it.key(), field.value(QStringLiteral("values")).toObject()
+                                    .value(result.value(source).toString()).toString());
+    }
+    return result;
 }
 
 void AddWordDialog::updateForms()
 {
     QString error;
-    keys_ = expectedKeys(error);
-    if (!error.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("Vocabulary unavailable"), error);
-        return;
-    }
-    forms_->setRowCount(keys_.size());
-    for (int row = 0; row < keys_.size(); ++row) {
-        QString displayKey = keys_.at(row);
-        auto *label = new QTableWidgetItem(displayKey.replace(QLatin1Char('-'), QLatin1Char(' ')));
+    slots_ = WordEntry::requiredSlots(currentPack(), type_->currentData().toString(), metadata(), error);
+    forms_->setRowCount(slots_.size());
+    for (int row = 0; row < slots_.size(); ++row) {
+        auto *label = new QTableWidgetItem(slots_.at(row).label);
         label->setFlags(label->flags() & ~Qt::ItemIsEditable);
+        label->setToolTip(slots_.at(row).id);
         forms_->setItem(row, 0, label);
         forms_->setItem(row, 1, new QTableWidgetItem);
     }
-}
-
-QString AddWordDialog::detail() const
-{
-    const QString language = language_->currentData().toString();
-    const QString type = type_->currentData().toString();
-    if (type == QLatin1String("noun")) {
-        const QString gender = language == QLatin1String("pl-PL")
-            ? nounClass_->currentData().toString().left(1) : gender_->currentData().toString();
-        return language == QLatin1String("pl-PL")
-            ? gender + QLatin1Char('|') + nounClass_->currentData().toString() : gender;
-    }
-    if (type == QLatin1String("pronoun")) return family_->currentData().toString();
-    if (language == QLatin1String("de-DE") && type == QLatin1String("adjective"))
-        return stem_->text().trimmed();
-    return {};
+    if (!error.isEmpty()) formHint_->setText(error);
 }
 
 void AddWordDialog::suggestForms()
 {
-    const QString language = language_->currentData().toString();
-    const QString part = type_->currentData().toString();
     const QString lemma = lemma_->text().trimmed();
     if (lemma.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("Enter a word"),
                                  QStringLiteral("Enter the dictionary form first."));
         return;
     }
-    if (language == QLatin1String("de-DE") && part == QLatin1String("adjective") &&
-        stem_->text().trimmed().isEmpty())
-        stem_->setText(lemma);
-    for (int row = 0; row < keys_.size(); ++row) {
+    const QJsonObject pack = currentPack();
+    const QJsonObject entry = currentEntry();
+    const QJsonObject features = metadata();
+    for (int row = 0; row < slots_.size(); ++row) {
         auto *answer = forms_->item(row, 1);
         if (!answer || !answer->text().trimmed().isEmpty()) continue;
-        const QString key = keys_.at(row);
-        QString suggestion;
-        if (language == QLatin1String("de-DE") && part == QLatin1String("adjective")) {
-            const QStringList bits = key.split(QLatin1Char('-'));
-            if (bits.size() == 3)
-                suggestion = regularGermanAdjectiveForm(stem_->text().trimmed(),
-                                                         bits.at(0), bits.at(1), bits.at(2));
-        } else if (part == QLatin1String("noun")) {
-            if (language == QLatin1String("de-DE")) {
-                const QString gender = gender_->currentData().toString();
-                if (key == QLatin1String("singular-nominative") ||
-                    (key == QLatin1String("singular-accusative") && gender != QLatin1String("m"))) {
-                    const QString article = packMorphologyValue(QStringLiteral("de-DE"),
-                        {QStringLiteral("definite_articles"), QStringLiteral("nominative"), gender});
-                    suggestion = article + QLatin1Char(' ') + lemma;
-                }
-            } else if (key == QLatin1String("singular-nominative")) {
-                suggestion = lemma;
-            }
-        } else if (language == QLatin1String("es-MX") && part == QLatin1String("verb") &&
-                   key.startsWith(QLatin1String("Verbs-present-")) && lemma.size() > 2) {
-            const QString ending = lemma.right(2);
-            const QString subject = key.mid(QStringLiteral("Verbs-present-").size());
-            const QString suffix = packMorphologyValue(QStringLiteral("es-MX"),
-                {QStringLiteral("regular_present_endings"), ending, subject});
-            if (!suffix.isEmpty()) suggestion = lemma.chopped(2) + suffix;
-        }
+        const QString suggestion = WordEntry::suggestion(pack, entry, features, lemma, slots_.at(row));
         if (!suggestion.isEmpty()) answer->setText(suggestion);
     }
 }
@@ -288,54 +224,24 @@ void AddWordDialog::saveWord()
     word.part = type_->currentData().toString();
     word.lemma = lemma_->text().trimmed();
     word.english = english_->text().trimmed();
-    word.detail = detail();
-    if (word.lemma.isEmpty() || word.english.isEmpty() ||
-        (word.language == QLatin1String("de-DE") && word.part == QLatin1String("adjective") &&
-         word.detail.isEmpty())) {
+    word.features = metadata();
+    if (word.lemma.isEmpty() || word.english.isEmpty()) {
         QMessageBox::warning(this, QStringLiteral("Incomplete word"),
-                             QStringLiteral("Enter the dictionary form, meaning, and required details."));
+                             QStringLiteral("Enter the dictionary form and English meaning."));
         return;
     }
-    for (int row = 0; row < keys_.size(); ++row) {
+    for (int row = 0; row < slots_.size(); ++row) {
         const QString answer = forms_->item(row, 1)->text().trimmed();
         if (answer.isEmpty()) {
             forms_->scrollToItem(forms_->item(row, 1));
             forms_->setCurrentCell(row, 1);
             QMessageBox::warning(this, QStringLiteral("Incomplete forms"),
-                                 QStringLiteral("Fill every form before saving. The first missing form is selected."));
+                QStringLiteral("Fill every form before saving. The first missing form is selected."));
             return;
         }
-        word.forms.insert(keys_.at(row), answer);
+        word.forms.insert(slots_.at(row).id, {answer});
     }
     QString error;
-    bool duplicate = false;
-    if (word.part == QLatin1String("verb")) {
-        VerbCatalog catalog;
-        if (!loadVerbCatalog(word.language, catalog, error)) duplicate = false;
-        else duplicate = catalog.verbs.contains(word.lemma);
-    } else if (word.part == QLatin1String("noun")) {
-        NounCatalog catalog;
-        if (!loadNounCatalog(word.language, catalog, error)) duplicate = false;
-        else duplicate = catalog.nouns.contains(word.lemma);
-    } else if (word.part == QLatin1String("pronoun")) {
-        PronounCatalog catalog;
-        if (!loadGermanPronounCatalog(catalog, error)) duplicate = false;
-        else duplicate = catalog.pronouns.contains(word.lemma) ||
-                         catalog.lemma.values().contains(word.lemma);
-    } else if (word.language == QLatin1String("de-DE")) {
-        AdjectiveCatalog catalog;
-        if (!loadGermanAdjectiveCatalog(catalog, error)) duplicate = false;
-        else duplicate = catalog.adjectives.contains(word.lemma);
-    } else {
-        PolishAdjectiveCatalog catalog;
-        if (!loadPolishAdjectiveCatalog(catalog, error)) duplicate = false;
-        else duplicate = catalog.adjectives.contains(word.lemma);
-    }
-    if (!error.isEmpty() || duplicate) {
-        QMessageBox::warning(this, QStringLiteral("Could not add word"),
-            !error.isEmpty() ? error : QStringLiteral("This dictionary form is already in the vocabulary."));
-        return;
-    }
     if (!CustomVocabulary::save(word, error)) {
         QMessageBox::warning(this, QStringLiteral("Could not save word"), error);
         return;

@@ -62,6 +62,39 @@ class PackValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(PackError, "needs its word type in vocabulary"):
             validate(self.path)
 
+    def test_word_entry_rejects_unknown_form_set(self):
+        self.write_data(lambda data: data["word_entry"]["verb"]
+                        .update(form_sets=["missing"]))
+        with self.assertRaisesRegex(PackError, "unknown or incompatible form set"):
+            validate(self.path)
+
+    def test_word_entry_rejects_bad_suggestion(self):
+        self.write_data(lambda data: data["word_entry"]["verb"]["suggestions"][0]
+                        .update(template=""))
+        with self.assertRaisesRegex(PackError, "template.*nonempty"):
+            validate(self.path)
+
+    def test_sentence_extension_placeholder_loads(self):
+        self.write_data(lambda data: data.update(sentence_extension="sentence-templates.yaml"))
+        (self.path.parent / "sentence-templates.yaml").write_text(
+            "schema_version: 1\ntemplates: []\n", encoding="utf-8")
+        self.assertEqual(validate(self.path)[0], "es-MX")
+
+    def test_sentence_extension_must_exist_in_pack(self):
+        self.write_data(lambda data: data.update(sentence_extension="missing.yaml"))
+        with self.assertRaisesRegex(PackError, "file must exist inside the pack directory"):
+            validate(self.path)
+        self.write_data(lambda data: data.update(sentence_extension="../elsewhere.yaml"))
+        with self.assertRaisesRegex(PackError, "expected a YAML filename"):
+            validate(self.path)
+
+    def test_sentence_extension_rejects_unimplemented_templates(self):
+        self.write_data(lambda data: data.update(sentence_extension="sentence-templates.yaml"))
+        (self.path.parent / "sentence-templates.yaml").write_text(
+            "schema_version: 1\ntemplates: [example]\n", encoding="utf-8")
+        with self.assertRaisesRegex(PackError, "requires an empty list"):
+            validate(self.path)
+
     def test_duplicate_yaml_key(self):
         self.path.write_text(self.source + "\nschema_version: 1\n", encoding="utf-8")
         with self.assertRaisesRegex(PackError, "duplicate YAML key"):

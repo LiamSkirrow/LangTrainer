@@ -1,0 +1,4 @@
+# Placeholder for custom German sentence structures.
+# Template syntax and execution will be defined in a later refactor stage.
+schema_version: 1
+templates: []

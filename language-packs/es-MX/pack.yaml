@@ -37,6 +37,14 @@ form_sets:
     groups:
       - tense: [present, present_cont, simple_past, imperfect_past, present_perf, pluperfect, future, future_perf, conditional, conditional_perf]
         subject: [1psing, 1ppl, 2pfam, 2ppol, 2ppl, 3psing, 3ppl]
+word_entry:
+  verb:
+    form_sets: [verb]
+    hints: Enter the complete conjugated form for every tense and subject.
+    suggestions:
+      - when:
+          tense: present
+        template: "{lemma_drop_2}{lookup:regular_present_endings:lemma_last_2:subject}"
 morphology:
   regular_present_endings:
     ar:

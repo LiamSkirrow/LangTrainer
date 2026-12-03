@@ -79,6 +79,37 @@ form_sets:
       - number: [plural]
         case: [nominative, genitive, dative, accusative, instrumental, locative, vocative]
         noun_class: [m_personal, other]
+word_entry:
+  verb:
+    form_sets: [verb]
+  noun:
+    form_sets: [noun]
+    hints: Enter the declined noun alone for each case and number.
+    fields:
+      noun_class:
+        label: Noun class
+        options:
+          m_personal: Masculine personal
+          m_animate: Masculine animate
+          m_inanimate: Masculine inanimate
+          f: Feminine
+          n: Neuter
+      gender:
+        label: Gender
+        derive_from: noun_class
+        values:
+          m_personal: m
+          m_animate: m
+          m_inanimate: m
+          f: f
+          n: n
+    suggestions:
+      - when:
+          number: singular
+          case: nominative
+        template: "{lemma}"
+  adjective:
+    form_sets: [adjective]
 morphology:
   noun_class_choices: [m_personal, m_animate, m_inanimate, f, n]
   noun_class_display_plural: [m_personal, other]

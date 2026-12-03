@@ -21,6 +21,10 @@ add_executable(LangTrainer
     packdata.h
     vocabstore.cpp
     vocabstore.h
+    wordentry.cpp
+    wordentry.h
+    paradigmdrill.cpp
+    paradigmdrill.h
     verbdata.cpp
     verbdata.h
     noundata.cpp

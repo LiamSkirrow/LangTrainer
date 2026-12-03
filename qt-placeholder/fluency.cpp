@@ -156,14 +156,16 @@ FluencyStore::~FluencyStore()
 }
 
 bool FluencyStore::record(const QString &language, const QString &partOfSpeech,
-                          const QString &lemma, const QString &formKey, bool correct)
+                          const QString &lemma, const QString &formKey, bool correct,
+                          const QString &drillMode)
 {
     return record(language, partOfSpeech, lemma, formKey,
-                  correct ? AttemptOutcome::Correct : AttemptOutcome::Incorrect);
+                  correct ? AttemptOutcome::Correct : AttemptOutcome::Incorrect, drillMode);
 }
 
 bool FluencyStore::record(const QString &language, const QString &partOfSpeech,
-                          const QString &lemma, const QString &formKey, AttemptOutcome outcome)
+                          const QString &lemma, const QString &formKey, AttemptOutcome outcome,
+                          const QString &drillMode)
 {
     if (!ready() || language.isEmpty() || partOfSpeech.isEmpty() ||
         lemma.isEmpty() || formKey.isEmpty()) return false;
@@ -184,7 +186,7 @@ bool FluencyStore::record(const QString &language, const QString &partOfSpeech,
     query.addBindValue(partOfSpeech);
     query.addBindValue(lemma);
     query.addBindValue(formKey);
-    query.addBindValue(drillName(partOfSpeech));
+    query.addBindValue(drillMode.isEmpty() ? drillName(partOfSpeech) : drillMode);
     query.addBindValue(selectionMode);
     query.addBindValue(result);
     if (query.exec()) return true;
@@ -247,6 +249,9 @@ QString FluencyStore::wordRating(const QString &language, const QString &partOfS
 }
 
 namespace FluencyKey {
+QString dimensions(const QStringList &values)
+{ return formParts(values); }
+
 QString verb(const QString &tense, const QString &subject)
 { return formParts({tense, subject}); }
 

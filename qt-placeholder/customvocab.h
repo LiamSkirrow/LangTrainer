@@ -1,15 +1,17 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 struct CustomWord {
     QString language;
     QString part;
     QString lemma;
     QString english;
-    QString detail; // noun gender/class, pronoun family, or German adjective stem
-    QHash<QString, QString> forms;
+    QJsonObject features;
+    QHash<QString, QStringList> forms;
 };
 
 namespace CustomVocabulary {

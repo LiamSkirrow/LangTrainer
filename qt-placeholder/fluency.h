@@ -2,6 +2,7 @@
 
 #include <QSqlDatabase>
 #include <QString>
+#include <QStringList>
 
 struct VerbCatalog;
 struct NounCatalog;
@@ -41,9 +42,11 @@ public:
     QString error() const { return error_; }
 
     bool record(const QString &language, const QString &partOfSpeech,
-                const QString &lemma, const QString &formKey, AttemptOutcome outcome);
+                const QString &lemma, const QString &formKey, AttemptOutcome outcome,
+                const QString &drillMode = {});
     bool record(const QString &language, const QString &partOfSpeech,
-                const QString &lemma, const QString &formKey, bool correct);
+                const QString &lemma, const QString &formKey, bool correct,
+                const QString &drillMode = {});
     QString formRating(const QString &language, const QString &partOfSpeech,
                        const QString &lemma, const QString &formKey) const;
     QString wordRating(const QString &language, const QString &partOfSpeech,
@@ -77,6 +80,7 @@ FluencySummary summarizePolishAdjective(const FluencyStore &store,
                                         const QString &adjective);
 
 namespace FluencyKey {
+QString dimensions(const QStringList &values);
 QString verb(const QString &tense, const QString &subject);
 QString noun(const QString &number, const QString &caseKey);
 QString pronoun(const QString &caseKey, const QString &use, const QString &referent);

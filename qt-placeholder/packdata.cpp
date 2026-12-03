@@ -379,6 +379,102 @@ bool validateAnswer(const QJsonObject &answer, const QString &where,
     return true;
 }
 
+bool validateWordEntries(const QJsonObject &entries, const QJsonObject &parts,
+                         const QJsonObject &sets, QString &error)
+{
+    for (auto it = entries.begin(); it != entries.end(); ++it) {
+        const QString where = QStringLiteral("word_entry.%1").arg(it.key());
+        const QJsonObject entry = it.value().toObject();
+        if (!parts.contains(it.key()) || entry.isEmpty() ||
+            !expectedKeys(entry, where, {}, {QStringLiteral("form_sets"),
+                QStringLiteral("form_sets_by"), QStringLiteral("fields"),
+                QStringLiteral("hints"), QStringLiteral("suggestions")}, error)) {
+            if (error.isEmpty()) error = where + QStringLiteral(": unknown word type or empty entry");
+            return false;
+        }
+        QStringList selected;
+        if (entry.contains(QStringLiteral("form_sets")) &&
+            !stringArray(entry.value(QStringLiteral("form_sets")), where + QStringLiteral(".form_sets"),
+                         selected, error)) return false;
+        if (entry.contains(QStringLiteral("form_sets_by")) &&
+            !entry.value(QStringLiteral("form_sets_by")).isObject()) {
+            error = where + QStringLiteral(": form_sets_by must be a mapping"); return false;
+        }
+        const QJsonObject by = entry.value(QStringLiteral("form_sets_by")).toObject();
+        if (!by.isEmpty()) {
+            if (!expectedKeys(by, where + QStringLiteral(".form_sets_by"),
+                {QStringLiteral("feature"), QStringLiteral("values")}, {}, error) ||
+                !by.value(QStringLiteral("feature")).isString() ||
+                by.value(QStringLiteral("values")).toObject().isEmpty()) return false;
+            const QJsonObject variants = by.value(QStringLiteral("values")).toObject();
+            for (auto choice = variants.begin(); choice != variants.end(); ++choice) {
+                if (choice.key().isEmpty() || !choice.value().isString() ||
+                    choice.value().toString().isEmpty()) {
+                    error = where + QStringLiteral(": invalid form-set choice"); return false;
+                }
+                selected.append(choice.value().toString());
+            }
+        }
+        if (selected.isEmpty()) { error = where + QStringLiteral(": no form sets"); return false; }
+        for (const QString &set : selected)
+            if (sets.value(set).toObject().value(QStringLiteral("part_of_speech")).toString() != it.key()) {
+                error = where + QStringLiteral(": invalid form set ") + set; return false;
+            }
+        if (entry.contains(QStringLiteral("fields")) &&
+            !entry.value(QStringLiteral("fields")).isObject()) {
+            error = where + QStringLiteral(": fields must be a mapping"); return false;
+        }
+        const QJsonObject fields = entry.value(QStringLiteral("fields")).toObject();
+        for (auto field = fields.begin(); field != fields.end(); ++field) {
+            const QString path = where + QStringLiteral(".fields.") + field.key();
+            const QJsonObject details = field.value().toObject();
+            if (!expectedKeys(details, path, {QStringLiteral("label")},
+                {QStringLiteral("options"), QStringLiteral("type"), QStringLiteral("default"),
+                 QStringLiteral("derive_from"), QStringLiteral("values")}, error) ||
+                details.value(QStringLiteral("label")).toString().isEmpty()) return false;
+            const bool options = !details.value(QStringLiteral("options")).toObject().isEmpty();
+            const bool derived = !details.value(QStringLiteral("derive_from")).toString().isEmpty();
+            const bool text = details.value(QStringLiteral("type")).toString() == QLatin1String("text");
+            if (int(options) + int(derived) + int(text) != 1) {
+                error = path + QStringLiteral(": choose options, derived value, or text"); return false;
+            }
+            if (details.contains(QStringLiteral("options"))) {
+                const QJsonObject choices = details.value(QStringLiteral("options")).toObject();
+                for (auto option = choices.begin(); option != choices.end(); ++option)
+                    if (option.key().isEmpty() || option.value().toString().isEmpty()) {
+                        error = path + QStringLiteral(": invalid option label"); return false;
+                    }
+            }
+            if (derived && (!fields.contains(details.value(QStringLiteral("derive_from")).toString()) ||
+                            details.value(QStringLiteral("values")).toObject().isEmpty())) {
+                error = path + QStringLiteral(": invalid derived field"); return false;
+            }
+            if (details.contains(QStringLiteral("default")) &&
+                details.value(QStringLiteral("default")).toString() != QLatin1String("lemma")) {
+                error = path + QStringLiteral(": only lemma is supported as a default"); return false;
+            }
+        }
+        if (!by.isEmpty() && !fields.contains(by.value(QStringLiteral("feature")).toString())) {
+            error = where + QStringLiteral(": form-set selector must be an entry field"); return false;
+        }
+        if (entry.contains(QStringLiteral("hints")) && !entry.value(QStringLiteral("hints")).isString()) {
+            error = where + QStringLiteral(": hints must be text"); return false;
+        }
+        if (entry.contains(QStringLiteral("suggestions")) &&
+            !entry.value(QStringLiteral("suggestions")).isArray()) {
+            error = where + QStringLiteral(": suggestions must be a list"); return false;
+        }
+        for (const QJsonValue &rule : entry.value(QStringLiteral("suggestions")).toArray()) {
+            const QJsonObject object = rule.toObject();
+            if (!expectedKeys(object, where + QStringLiteral(".suggestions"),
+                              {QStringLiteral("when"), QStringLiteral("template")}, {}, error) ||
+                !object.value(QStringLiteral("when")).isObject() ||
+                object.value(QStringLiteral("template")).toString().isEmpty()) return false;
+        }
+    }
+    return true;
+}
+
 bool validatePack(const QJsonObject &root, const QString &directory,
                   LanguagePack &pack, QString &error)
 {
@@ -387,9 +483,18 @@ bool validatePack(const QJsonObject &root, const QString &directory,
          QStringLiteral("parts_of_speech"), QStringLiteral("features"),
          QStringLiteral("form_sets"), QStringLiteral("modes"),
          QStringLiteral("keyboard"), QStringLiteral("answer")},
-        {QStringLiteral("morphology")}, error)) return false;
+        {QStringLiteral("morphology"), QStringLiteral("word_entry"),
+         QStringLiteral("sentence_extension")}, error)) return false;
     if (root.value(QStringLiteral("schema_version")).toInt(-1) != 1) {
         error = QStringLiteral("schema_version: expected version 1"); return false;
+    }
+    if (root.contains(QStringLiteral("sentence_extension"))) {
+        const QString name = root.value(QStringLiteral("sentence_extension")).toString();
+        static const QRegularExpression filename(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]*\\.yaml$"));
+        if (!filename.match(name).hasMatch()) {
+            error = QStringLiteral("sentence_extension: expected a YAML filename in the pack directory");
+            return false;
+        }
     }
     const QJsonObject language = root.value(QStringLiteral("language")).toObject();
     if (!expectedKeys(language, QStringLiteral("language"),
@@ -511,6 +616,14 @@ bool validatePack(const QJsonObject &root, const QString &directory,
         }
     }
     pack.formSlotCount = generatedSlots.size();
+    if (root.contains(QStringLiteral("word_entry"))) {
+        if (!root.value(QStringLiteral("word_entry")).isObject() ||
+            root.value(QStringLiteral("word_entry")).toObject().isEmpty()) {
+            error = QStringLiteral("word_entry: expected a nonempty mapping"); return false;
+        }
+        if (!validateWordEntries(root.value(QStringLiteral("word_entry")).toObject(),
+                                 parts, formSets, error)) return false;
+    }
     QSet<QString> modeIds;
     for (int index = 0; index < modes.size(); ++index) {
         const QString where = QStringLiteral("modes[%1]").arg(index);
@@ -599,6 +712,43 @@ bool loadLanguagePack(const QString &path, LanguagePack &pack, QString &error)
     QJsonObject root;
     if (!reader.read(QString::fromUtf8(file.readAll()), root, error) ||
         !validatePack(root, QFileInfo(path).dir().dirName(), pack, error)) return false;
+    const QString extensionName = root.value(QStringLiteral("sentence_extension")).toString();
+    if (!extensionName.isEmpty()) {
+        const QString extensionPath = QFileInfo(path).dir().filePath(extensionName);
+        const QString packDirectory = QFileInfo(path).dir().canonicalPath();
+        const QString resolvedExtension = QFileInfo(extensionPath).canonicalFilePath();
+        if (resolvedExtension.isEmpty() ||
+            !resolvedExtension.startsWith(packDirectory + QDir::separator())) {
+            error = QStringLiteral("sentence_extension: file must be inside the pack directory");
+            return false;
+        }
+        QFile extensionFile(extensionPath);
+        if (!extensionFile.open(QIODevice::ReadOnly)) {
+            error = QStringLiteral("sentence_extension: could not open %1: %2")
+                        .arg(extensionName, extensionFile.errorString());
+            return false;
+        }
+        if (extensionFile.size() > 1000000) {
+            error = QStringLiteral("sentence_extension: file exceeds 1 MB"); return false;
+        }
+        PackYamlReader extensionReader;
+        QJsonObject extension;
+        if (!extensionReader.read(QString::fromUtf8(extensionFile.readAll()), extension, error)) {
+            error = QStringLiteral("sentence_extension %1: %2").arg(extensionName, error);
+            return false;
+        }
+        if (!expectedKeys(extension, QStringLiteral("sentence_extension"),
+                          {QStringLiteral("schema_version"), QStringLiteral("templates")}, {}, error))
+            return false;
+        if (extension.value(QStringLiteral("schema_version")).toInt(-1) != 1 ||
+            !extension.value(QStringLiteral("templates")).isArray() ||
+            !extension.value(QStringLiteral("templates")).toArray().isEmpty()) {
+            error = QStringLiteral("sentence_extension: version 1 currently requires an empty templates list");
+            return false;
+        }
+        pack.sentenceExtensionPath = QFileInfo(extensionPath).absoluteFilePath();
+        pack.sentenceExtension = extension;
+    }
     pack.filePath = QFileInfo(path).absoluteFilePath();
     loadedDefinitions().insert(pack.id, pack.definition);
     return true;

@@ -53,6 +53,24 @@ form_sets:
     groups:
       - number: [singular]
         case: [nominative, accusative, dative, genitive, instrumental, prepositional]
+word_entry:
+  verb:
+    form_sets: [verb]
+  noun:
+    form_sets: [noun]
+    hints: Enter the declined noun alone for each case.
+    fields:
+      gender:
+        label: Gender
+        options:
+          m: Masculine
+          f: Feminine
+          n: Neuter
+    suggestions:
+      - when:
+          number: singular
+          case: nominative
+        template: "{lemma}"
 morphology:
   preposition_variant_trigger:
     first_chars: сзшж

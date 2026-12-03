@@ -1,4 +1,5 @@
 schema_version: 1
+sentence_extension: sentence-templates.yaml
 language:
   id: de-DE
   display_name: German (Deutsch)
@@ -92,6 +93,58 @@ form_sets:
       - article_pattern: [definite, mixed, none]
         case: [nominative, accusative, dative, genitive]
         referent: [m, f, n, pl]
+word_entry:
+  verb:
+    form_sets: [verb]
+  noun:
+    form_sets: [noun]
+    hints: Include the definite article and capitalize the noun in every answer.
+    fields:
+      gender:
+        label: Gender
+        options:
+          m: Masculine
+          f: Feminine
+          n: Neuter
+    suggestions:
+      - when:
+          number: singular
+          case: nominative
+        template: "{lookup:definite_articles:nominative:gender} {lemma}"
+      - when:
+          number: singular
+          case: accusative
+          gender: f
+        template: "{lookup:definite_articles:nominative:gender} {lemma}"
+      - when:
+          number: singular
+          case: accusative
+          gender: n
+        template: "{lookup:definite_articles:nominative:gender} {lemma}"
+  adjective:
+    form_sets: [adjective]
+    hints: Check the stem before filling predictable adjective endings.
+    fields:
+      stem:
+        label: Adjective stem
+        type: text
+        default: lemma
+    suggestions:
+      - when: {}
+        template: "{stem}{lookup:adjective_endings:article_pattern:case:referent}"
+  pronoun:
+    form_sets_by:
+      feature: kind
+      values:
+        personal: personal_pronoun
+        possessive: possessive_pronoun
+    hints: Enter one accepted form for each case and use.
+    fields:
+      kind:
+        label: Pronoun family
+        options:
+          personal: Personal
+          possessive: Possessive
 morphology:
   preposition_article_choices: [definite, indefinite, none]
   adjective_endings:
