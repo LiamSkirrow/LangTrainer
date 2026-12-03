@@ -32,9 +32,10 @@ The manifest currently has these required top-level fields:
 | `modes` | Ordered home-screen rows, status, engine, vocabulary dependencies, and prompts. |
 | `keyboard` | Rows of characters for the on-screen input aid. |
 | `answer` | Default Unicode, whitespace, case, diacritic, and final-period policy. |
+| `morphology` | Optional lookup tables for current drill adapters and offline suggestions. |
 
-The validator rejects unknown fields. Additions that change the contract need
-a schema version and migration policy. Use quoted YAML strings for words that
+The validator rejects unknown fields. Breaking contract changes need a schema
+version and migration policy. Use quoted YAML strings for words that
 YAML may treat as booleans or numbers (for example, `"on"`). The current C++
 reader accepts YAML mappings, indented lists, inline lists, quoted or plain
 scalars, comments, and empty `{}` mappings. It does not accept anchors, tags,
@@ -43,6 +44,15 @@ so they can be loaded without an extra runtime library.
 
 `language.sort_order` is an optional nonnegative integer for the language
 dropdown. Packs with the same order are sorted by ID; an omitted order is 100.
+`language.legacy_attempt_name` is an optional compatibility label for packs
+that previously logged attempts under an English language name. Keep it stable
+when replacing an existing pack so older fluency scores remain attached. New
+packs can omit it and use their pack ID for attempt lookup.
+
+The app uses pack IDs for settings, vocabulary, and new attempt rows. It copies
+settings saved under an older language-name prefix to the pack-ID prefix,
+without deleting the old settings. Attempt lookup still uses the legacy
+vocabulary key where declared, so historical attempt rows need no rewrite.
 
 ## Identity and references
 
@@ -104,6 +114,14 @@ listed but disabled until the generic exercise engine is implemented. The
 sentence structure language and its
 optional included rules file are reserved for the future sentence stage;
 version 1 deliberately does not define executable grammar syntax.
+
+`morphology` currently holds nested string lookup tables for the shipped
+adapters: German adjective endings and determiners, Polish adjective noun-class
+mapping, Russian preposition surface variants, and Spanish regular-present
+suggestions in Add word. These are data values, not executable grammar rules.
+The validator permits nested mappings, strings, and nonempty string lists.
+The generic drill and sentence engines will define their own rule semantics in
+later stages.
 
 ## Validation
 

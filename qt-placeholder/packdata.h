@@ -35,3 +35,10 @@ struct PackDiscovery {
 // with the same ID. LANGTRAINER_PACK_DIR is the highest-priority override root.
 PackDiscovery discoverLanguagePacks();
 bool loadLanguagePack(const QString &path, LanguagePack &pack, QString &error);
+QString packFeatureLabel(const QString &languageId, const QString &featureId,
+                         const QString &valueId);
+QString packDisplayName(const QString &languageId);
+QStringList packFormValues(const QString &languageId, const QString &formSetId,
+                           const QString &featureId);
+QString packMorphologyValue(const QString &languageId, const QStringList &path);
+QStringList packMorphologyList(const QString &languageId, const QStringList &path);

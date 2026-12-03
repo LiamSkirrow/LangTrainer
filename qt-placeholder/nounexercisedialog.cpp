@@ -1,4 +1,5 @@
 #include "nounexercisedialog.h"
+#include "packdata.h"
 #include "russiankeyboard.h"
 #include "germankeyboard.h"
 #include "polishkeyboard.h"
@@ -27,20 +28,25 @@ QString normalizedAnswer(const QString &answer, bool preserveCase)
     return preserveCase ? normalized : normalized.toCaseFolded();
 }
 
-QString russianPrepositionSurface(const QString &spelling, const QString &nounForm)
+QString prepositionSurface(const QString &languageId, const QString &spelling,
+                           const QString &nounForm)
 {
-    if (spelling != QStringLiteral("с / со") &&
-        spelling != QStringLiteral("рядом с / со")) return spelling;
-
-    // In this noun deck, initial consonant clusters such as ст-, сл-, and шк-
-    // take со. The resolved spelling is also shown on the flashcard.
+    const QString shortForm = packMorphologyValue(languageId,
+        {QStringLiteral("preposition_variants"), spelling, QStringLiteral("short")});
+    const QString longForm = packMorphologyValue(languageId,
+        {QStringLiteral("preposition_variants"), spelling, QStringLiteral("long")});
+    if (shortForm.isEmpty() || longForm.isEmpty()) return spelling;
+    const QString firstChars = packMorphologyValue(languageId,
+        {QStringLiteral("preposition_variant_trigger"), QStringLiteral("first_chars")});
+    const QString secondChars = packMorphologyValue(languageId,
+        {QStringLiteral("preposition_variant_trigger"), QStringLiteral("second_chars")});
     const bool cluster = nounForm.size() >= 2 &&
-        QStringLiteral("сзшж").contains(nounForm.at(0)) &&
-        QStringLiteral("бвгджзйклмнпрстфхцчшщ").contains(nounForm.at(1));
-    const QString particle = cluster || nounForm.startsWith(QStringLiteral("щ"))
-        ? QStringLiteral("со") : QStringLiteral("с");
-    return spelling.startsWith(QStringLiteral("рядом"))
-        ? QStringLiteral("рядом %1").arg(particle) : particle;
+        firstChars.contains(nounForm.at(0)) && secondChars.contains(nounForm.at(1));
+    bool initial = false;
+    for (const QString &prefix : packMorphologyList(languageId,
+             {QStringLiteral("preposition_variant_trigger"), QStringLiteral("initial_strings")}))
+        initial |= nounForm.startsWith(prefix);
+    return cluster || initial ? longForm : shortForm;
 }
 
 } // namespace
@@ -51,7 +57,7 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
                                        Mode mode, QWidget *parent)
     : QDialog(parent), mode_(mode), language_(catalog.language)
 {
-    setWindowTitle(QStringLiteral("%1 %2").arg(language_, mode_ == Mode::Declension
+    setWindowTitle(QStringLiteral("%1 %2").arg(packDisplayName(language_), mode_ == Mode::Declension
                        ? QStringLiteral("noun declension") : QStringLiteral("prepositions")));
     resize(620, 480);
     setMinimumSize(480, 440);
@@ -71,7 +77,7 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
             for (const QString &noun : selectedNouns) {
                 const QString nounForm = catalog.form(noun, caseKey, number);
                 const QString preposition = mode_ == Mode::Prepositions
-                    ? russianPrepositionSurface(catalog.prepositionSpelling.value(target), nounForm)
+                    ? prepositionSurface(language_, catalog.prepositionSpelling.value(target), nounForm)
                     : QString();
                 prompts_.append({noun, catalog.english.value(noun), catalog.gender.value(noun),
                                  number, caseKey,
@@ -96,7 +102,7 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
     progressRow->addWidget(queueLabel_);
     layout->addLayout(progressRow);
 
-    auto *promptGroup = new QGroupBox(language_ == QLatin1String("German")
+    auto *promptGroup = new QGroupBox(language_ == QLatin1String("de-DE")
         ? (mode_ == Mode::Declension
                ? QStringLiteral("Decline the article and noun")
                : QStringLiteral("Decline the article and noun after the preposition"))
@@ -130,15 +136,15 @@ NounExerciseDialog::NounExerciseDialog(const NounCatalog &catalog,
     answerEdit_ = new QLineEdit;
     answerEdit_->setPlaceholderText(mode_ == Mode::Prepositions
         ? QStringLiteral("Type the preposition and declined noun (Cyrillic)")
-        : language_ == QLatin1String("German")
+        : language_ == QLatin1String("de-DE")
         ? QStringLiteral("Type the definite article and noun (include capitals)")
-        : language_ == QLatin1String("Polish")
+        : language_ == QLatin1String("pl-PL")
             ? QStringLiteral("Type the declined Polish noun (include diacritics)")
             : QStringLiteral("Type the declined noun only (Cyrillic)"));
     layout->addWidget(answerEdit_);
-    keyboard_ = language_ == QLatin1String("German")
+    keyboard_ = language_ == QLatin1String("de-DE")
                     ? createGermanKeyboard(answerEdit_, this)
-                : language_ == QLatin1String("Polish")
+                : language_ == QLatin1String("pl-PL")
                     ? createPolishKeyboard(answerEdit_, this)
                     : createRussianKeyboard(answerEdit_, this);
     layout->addWidget(keyboard_);
@@ -189,10 +195,9 @@ void NounExerciseDialog::showQuestion()
                                  .arg(questionIndex_ + 1).arg(prompts_.size()));
     queueLabel_->setText(QStringLiteral("Waiting in queue: %1")
                              .arg(prompts_.size() - questionIndex_ - 1));
-    const QString article = prompt.gender == QLatin1String("m") ? QStringLiteral("der")
-        : prompt.gender == QLatin1String("f") ? QStringLiteral("die")
-        : QStringLiteral("das");
-    nounLabel_->setText(language_ == QLatin1String("German")
+    const QString article = packMorphologyValue(QStringLiteral("de-DE"),
+        {QStringLiteral("definite_articles"), QStringLiteral("nominative"), prompt.gender});
+    nounLabel_->setText(language_ == QLatin1String("de-DE")
         ? QStringLiteral("%1 %2 — %3").arg(article, prompt.noun, prompt.meaning)
         : QStringLiteral("%1 — %2").arg(prompt.noun, prompt.meaning));
     targetLabel_->setText(mode_ == Mode::Declension
@@ -221,7 +226,7 @@ void NounExerciseDialog::checkAnswer()
     if (answerEdit_->text().trimmed().isEmpty()) return;
     ++attempted_;
     const Prompt &prompt = prompts_.at(questionIndex_);
-    const bool preserveCase = language_ == QLatin1String("German");
+    const bool preserveCase = language_ == QLatin1String("de-DE");
     const bool correct = normalizedAnswer(answerEdit_->text(), preserveCase) ==
                          normalizedAnswer(prompt.answer, preserveCase);
     if (mode_ == Mode::Declension)
@@ -289,7 +294,7 @@ void NounExerciseDialog::finishSession()
 
     auto *layout = new QVBoxLayout(&summary);
     auto *heading = new QLabel(QStringLiteral("%1 %2 practice — session summary")
-        .arg(language_, mode_ == Mode::Declension ? QStringLiteral("noun")
+        .arg(packDisplayName(language_), mode_ == Mode::Declension ? QStringLiteral("noun")
                                                  : QStringLiteral("preposition")));
     QFont headingFont = heading->font();
     headingFont.setBold(true);

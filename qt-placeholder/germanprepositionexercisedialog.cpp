@@ -1,5 +1,6 @@
 #include "germanprepositionexercisedialog.h"
 #include "germankeyboard.h"
+#include "packdata.h"
 
 #include <QDialogButtonBox>
 #include <QFont>
@@ -24,9 +25,8 @@ QString normalizedAnswer(const QString &answer)
 
 QString articleTypeName(const QString &type)
 {
-    if (type == QLatin1String("definite")) return QStringLiteral("Definite");
-    if (type == QLatin1String("indefinite")) return QStringLiteral("Indefinite (ein/eine)");
-    return QStringLiteral("No article");
+    return packFeatureLabel(QStringLiteral("de-DE"),
+                            QStringLiteral("preposition_article_type"), type);
 }
 
 void addField(QVBoxLayout *layout, const QString &caption, QLabel *value)

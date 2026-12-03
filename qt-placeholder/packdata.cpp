@@ -7,12 +7,19 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <algorithm>
 
 namespace {
+QHash<QString, QJsonObject> &loadedDefinitions()
+{
+    static QHash<QString, QJsonObject> definitions;
+    return definitions;
+}
+
 struct Line {
     int number = 0;
     int indent = 0;
@@ -326,6 +333,31 @@ bool expectedKeys(const QJsonObject &object, const QString &where,
     return true;
 }
 
+bool validateMorphology(const QJsonValue &value, const QString &where, QString &error)
+{
+    if (value.isString()) return true;
+    if (value.isArray()) {
+        if (value.toArray().isEmpty()) {
+            error = where + QStringLiteral(": expected nonempty string list"); return false;
+        }
+        for (const QJsonValue &item : value.toArray())
+            if (!item.isString()) {
+                error = where + QStringLiteral(": expected string list"); return false;
+            }
+        return true;
+    }
+    if (value.isObject() && !value.toObject().isEmpty()) {
+        const QJsonObject object = value.toObject();
+        for (auto it = object.begin(); it != object.end(); ++it)
+            if (it.key().isEmpty() ||
+                !validateMorphology(it.value(), where + QLatin1Char('.') + it.key(), error))
+                return false;
+        return true;
+    }
+    error = where + QStringLiteral(": expected nested mapping, string, or string list");
+    return false;
+}
+
 bool validateAnswer(const QJsonObject &answer, const QString &where,
                     bool partial, QString &error)
 {
@@ -354,7 +386,8 @@ bool validatePack(const QJsonObject &root, const QString &directory,
         {QStringLiteral("schema_version"), QStringLiteral("language"),
          QStringLiteral("parts_of_speech"), QStringLiteral("features"),
          QStringLiteral("form_sets"), QStringLiteral("modes"),
-         QStringLiteral("keyboard"), QStringLiteral("answer")}, {}, error)) return false;
+         QStringLiteral("keyboard"), QStringLiteral("answer")},
+        {QStringLiteral("morphology")}, error)) return false;
     if (root.value(QStringLiteral("schema_version")).toInt(-1) != 1) {
         error = QStringLiteral("schema_version: expected version 1"); return false;
     }
@@ -362,7 +395,7 @@ bool validatePack(const QJsonObject &root, const QString &directory,
     if (!expectedKeys(language, QStringLiteral("language"),
         {QStringLiteral("id"), QStringLiteral("display_name"),
          QStringLiteral("autonym"), QStringLiteral("locale")},
-        {QStringLiteral("sort_order")}, error)) return false;
+        {QStringLiteral("sort_order"), QStringLiteral("legacy_attempt_name")}, error)) return false;
     if (!nonemptyString(language, QStringLiteral("id"), QStringLiteral("language"), pack.id, error) ||
         !nonemptyString(language, QStringLiteral("display_name"), QStringLiteral("language"), pack.displayName, error) ||
         !nonemptyString(language, QStringLiteral("autonym"), QStringLiteral("language"), pack.autonym, error) ||
@@ -383,6 +416,11 @@ bool validatePack(const QJsonObject &root, const QString &directory,
         }
         pack.sortOrder = order;
     }
+    if (language.contains(QStringLiteral("legacy_attempt_name"))) {
+        QString legacy;
+        if (!nonemptyString(language, QStringLiteral("legacy_attempt_name"),
+                            QStringLiteral("language"), legacy, error)) return false;
+    }
     const QJsonObject parts = root.value(QStringLiteral("parts_of_speech")).toObject();
     const QJsonObject features = root.value(QStringLiteral("features")).toObject();
     const QJsonObject formSets = root.value(QStringLiteral("form_sets")).toObject();
@@ -394,6 +432,9 @@ bool validatePack(const QJsonObject &root, const QString &directory,
         error = QStringLiteral("pack: parts_of_speech, features, form_sets, modes, keyboard, or answer is missing");
         return false;
     }
+    if (root.contains(QStringLiteral("morphology")) &&
+        !validateMorphology(root.value(QStringLiteral("morphology")),
+                            QStringLiteral("morphology"), error)) return false;
     QStringList rows;
     if (!stringArray(keyboard.value(QStringLiteral("rows")), QStringLiteral("keyboard.rows"), rows, error))
         return false;
@@ -559,7 +600,61 @@ bool loadLanguagePack(const QString &path, LanguagePack &pack, QString &error)
     if (!reader.read(QString::fromUtf8(file.readAll()), root, error) ||
         !validatePack(root, QFileInfo(path).dir().dirName(), pack, error)) return false;
     pack.filePath = QFileInfo(path).absoluteFilePath();
+    loadedDefinitions().insert(pack.id, pack.definition);
     return true;
+}
+
+QString packFeatureLabel(const QString &languageId, const QString &featureId,
+                         const QString &valueId)
+{
+    if (!loadedDefinitions().contains(languageId)) discoverLanguagePacks();
+    const QString label = loadedDefinitions().value(languageId)
+        .value(QStringLiteral("features")).toObject().value(featureId).toObject()
+        .value(valueId).toString();
+    return label.isEmpty() ? valueId : label;
+}
+
+QString packDisplayName(const QString &languageId)
+{
+    if (!loadedDefinitions().contains(languageId)) discoverLanguagePacks();
+    const QString name = loadedDefinitions().value(languageId)
+        .value(QStringLiteral("language")).toObject()
+        .value(QStringLiteral("display_name")).toString();
+    return name.isEmpty() ? languageId : name;
+}
+
+QStringList packFormValues(const QString &languageId, const QString &formSetId,
+                           const QString &featureId)
+{
+    if (!loadedDefinitions().contains(languageId)) discoverLanguagePacks();
+    const QJsonObject set = loadedDefinitions().value(languageId)
+        .value(QStringLiteral("form_sets")).toObject().value(formSetId).toObject();
+    QStringList values;
+    for (const QJsonValue &groupValue : set.value(QStringLiteral("groups")).toArray())
+        for (const QJsonValue &value : groupValue.toObject().value(featureId).toArray())
+            if (!values.contains(value.toString())) values.append(value.toString());
+    return values;
+}
+
+QJsonValue morphologyValue(const QString &languageId, const QStringList &path)
+{
+    if (!loadedDefinitions().contains(languageId)) discoverLanguagePacks();
+    QJsonValue value = loadedDefinitions().value(languageId).value(QStringLiteral("morphology"));
+    for (const QString &part : path) value = value.toObject().value(part);
+    return value;
+}
+
+QString packMorphologyValue(const QString &languageId, const QStringList &path)
+{
+    return morphologyValue(languageId, path).toString();
+}
+
+QStringList packMorphologyList(const QString &languageId, const QStringList &path)
+{
+    QStringList result;
+    for (const QJsonValue &value : morphologyValue(languageId, path).toArray())
+        result.append(value.toString());
+    return result;
 }
 
 PackDiscovery discoverLanguagePacks()

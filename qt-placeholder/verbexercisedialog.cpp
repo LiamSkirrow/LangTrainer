@@ -1,4 +1,5 @@
 #include "verbexercisedialog.h"
+#include "packdata.h"
 #include "russiankeyboard.h"
 #include "germankeyboard.h"
 #include "polishkeyboard.h"
@@ -34,7 +35,7 @@ VerbExerciseDialog::VerbExerciseDialog(const VerbCatalog &catalog,
     : QDialog(parent)
 {
     language_ = catalog.language;
-    setWindowTitle(QStringLiteral("%1 verb conjugation").arg(language_));
+    setWindowTitle(QStringLiteral("%1 verb conjugation").arg(packDisplayName(language_)));
     resize(500, 330);
     setMinimumWidth(410);
 
@@ -71,20 +72,20 @@ VerbExerciseDialog::VerbExerciseDialog(const VerbCatalog &catalog,
     layout->addWidget(promptGroup);
 
     answerEdit_ = new QLineEdit;
-    answerEdit_->setPlaceholderText(language_ == QLatin1String("Russian")
+    answerEdit_->setPlaceholderText(language_ == QLatin1String("ru-RU")
         ? QStringLiteral("Type the Russian form in Cyrillic")
-        : language_ == QLatin1String("German")
+        : language_ == QLatin1String("de-DE")
             ? QStringLiteral("Type the full German verb form")
-        : language_ == QLatin1String("Polish")
+        : language_ == QLatin1String("pl-PL")
             ? QStringLiteral("Type the Polish verb form (include diacritics)")
             : QStringLiteral("Type the Spanish form (include accents)"));
     layout->addWidget(answerEdit_);
 
-    if (language_ == QLatin1String("Russian")) {
+    if (language_ == QLatin1String("ru-RU")) {
         characterRow_ = createRussianKeyboard(answerEdit_, this);
-    } else if (language_ == QLatin1String("German")) {
+    } else if (language_ == QLatin1String("de-DE")) {
         characterRow_ = createGermanKeyboard(answerEdit_, this);
-    } else if (language_ == QLatin1String("Polish")) {
+    } else if (language_ == QLatin1String("pl-PL")) {
         characterRow_ = createPolishKeyboard(answerEdit_, this);
     } else {
         characterRow_ = new QWidget;
@@ -233,7 +234,8 @@ void VerbExerciseDialog::finishSession()
     summary.setMinimumSize(520, 300);
 
     auto *layout = new QVBoxLayout(&summary);
-    auto *heading = new QLabel(QStringLiteral("%1 verb practice — session summary").arg(language_));
+    auto *heading = new QLabel(QStringLiteral("%1 verb practice — session summary")
+        .arg(packDisplayName(language_)));
     QFont headingFont = heading->font();
     headingFont.setBold(true);
     heading->setFont(headingFont);

@@ -51,7 +51,7 @@ AdjectiveFormsDialog::AdjectiveFormsDialog(const AdjectiveCatalog &catalog,
             const QStringList referents = adjectiveReferents();
             row->setSizeHint(0, QSize(0, forms->fontMetrics().height() * 2 + 9));
             for (int column = 0; column < referents.size(); ++column) {
-                const QString rating = fluency.formRating(QStringLiteral("German"),
+                const QString rating = fluency.formRating(QStringLiteral("de-DE"),
                     QStringLiteral("adjective"), adjective,
                     FluencyKey::germanAdjective(pattern, caseKey, referents.at(column)));
                 row->setText(column + 1,

@@ -45,7 +45,7 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
             return false;
         }
         const QString nounClass = noun.features.value(QStringLiteral("noun_class")).toString();
-        if (language == QLatin1String("Polish") &&
+        if (language == QLatin1String("pl-PL") &&
             !QStringList{QStringLiteral("m_personal"), QStringLiteral("m_animate"),
                          QStringLiteral("m_inanimate"), QStringLiteral("f"),
                          QStringLiteral("n")}.contains(nounClass)) {
@@ -89,7 +89,7 @@ bool loadNounCatalog(const QString &language, NounCatalog &catalog, QString &err
 
 bool loadRussianNounCatalog(NounCatalog &catalog, QString &error)
 {
-    return loadNounCatalog(QStringLiteral("Russian"), catalog, error);
+    return loadNounCatalog(QStringLiteral("ru-RU"), catalog, error);
 }
 
 QString caseName(const QString &caseKey)

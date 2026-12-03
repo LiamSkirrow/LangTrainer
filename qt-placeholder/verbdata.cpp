@@ -1,5 +1,6 @@
 #include "verbdata.h"
 #include "vocabstore.h"
+#include "packdata.h"
 
 #include <QJsonArray>
 
@@ -66,93 +67,10 @@ bool loadVerbCatalog(const QString &language, VerbCatalog &catalog, QString &err
 
 QString tenseName(const QString &language, const QString &tense)
 {
-    if (language == QLatin1String("German")) {
-        if (tense == QLatin1String("present")) return QStringLiteral("Present (Präsens)");
-        if (tense == QLatin1String("simple_past")) return QStringLiteral("Simple past (Präteritum)");
-        if (tense == QLatin1String("pres_perf")) return QStringLiteral("Perfect (Perfekt)");
-        if (tense == QLatin1String("future")) return QStringLiteral("Future I (Futur I)");
-    }
-    if (language == QLatin1String("Russian")) {
-        if (tense == QLatin1String("present")) return QStringLiteral("Present");
-        if (tense == QLatin1String("past")) return QStringLiteral("Past");
-        if (tense == QLatin1String("future")) return QStringLiteral("Future (imperfective)");
-    }
-    if (language == QLatin1String("Polish")) {
-        if (tense == QLatin1String("present")) return QStringLiteral("Present (teraźniejszy)");
-        if (tense == QLatin1String("past")) return QStringLiteral("Past (przeszły)");
-        if (tense == QLatin1String("future")) return QStringLiteral("Future (przyszły)");
-    }
-    if (tense == QLatin1String("present")) return QStringLiteral("Present");
-    if (tense == QLatin1String("present_cont")) return QStringLiteral("Present progressive");
-    if (tense == QLatin1String("simple_past")) return QStringLiteral("Preterite");
-    if (tense == QLatin1String("imperfect_past")) return QStringLiteral("Imperfect");
-    if (tense == QLatin1String("present_perf")) return QStringLiteral("Present perfect");
-    if (tense == QLatin1String("pluperfect")) return QStringLiteral("Past perfect");
-    if (tense == QLatin1String("future")) return QStringLiteral("Future");
-    if (tense == QLatin1String("future_perf")) return QStringLiteral("Future perfect");
-    if (tense == QLatin1String("conditional")) return QStringLiteral("Conditional");
-    if (tense == QLatin1String("conditional_perf")) return QStringLiteral("Conditional perfect");
-    QString label = tense;
-    return label.replace(QLatin1Char('_'), QLatin1Char(' '));
+    return packFeatureLabel(language, QStringLiteral("tense"), tense);
 }
 
 QString subjectName(const QString &language, const QString &subject)
 {
-    if (language == QLatin1String("German")) {
-        if (subject == QLatin1String("1psing")) return QStringLiteral("ich");
-        if (subject == QLatin1String("1ppl")) return QStringLiteral("wir");
-        if (subject == QLatin1String("2pfam")) return QStringLiteral("du");
-        if (subject == QLatin1String("2pfampl")) return QStringLiteral("ihr");
-        if (subject == QLatin1String("2ppol")) return QStringLiteral("Sie (formal singular)");
-        if (subject == QLatin1String("2ppolpl")) return QStringLiteral("Sie (formal plural)");
-        if (subject == QLatin1String("3psing")) return QStringLiteral("er / sie / es");
-        if (subject == QLatin1String("3ppl")) return QStringLiteral("sie (plural)");
-        return subject;
-    }
-    if (language == QLatin1String("Russian")) {
-        if (subject == QLatin1String("1psing")) return QStringLiteral("я");
-        if (subject == QLatin1String("2psing")) return QStringLiteral("ты");
-        if (subject == QLatin1String("3psing")) return QStringLiteral("он / она / оно");
-        if (subject == QLatin1String("1psing_m")) return QStringLiteral("я (male speaker)");
-        if (subject == QLatin1String("1psing_f")) return QStringLiteral("я (female speaker)");
-        if (subject == QLatin1String("2psing_m")) return QStringLiteral("ты (male listener)");
-        if (subject == QLatin1String("2psing_f")) return QStringLiteral("ты (female listener)");
-        if (subject == QLatin1String("3psing_m")) return QStringLiteral("он");
-        if (subject == QLatin1String("3psing_f")) return QStringLiteral("она");
-        if (subject == QLatin1String("3psing_n")) return QStringLiteral("оно");
-        if (subject == QLatin1String("1ppl")) return QStringLiteral("мы");
-        if (subject == QLatin1String("2ppl")) return QStringLiteral("вы");
-        if (subject == QLatin1String("3ppl")) return QStringLiteral("они");
-        return subject;
-    }
-    if (language == QLatin1String("Polish")) {
-        if (subject == QLatin1String("1psing")) return QStringLiteral("ja");
-        if (subject == QLatin1String("2psing")) return QStringLiteral("ty");
-        if (subject == QLatin1String("3psing")) return QStringLiteral("on / ona / ono");
-        if (subject == QLatin1String("1ppl")) return QStringLiteral("my");
-        if (subject == QLatin1String("2ppl")) return QStringLiteral("wy");
-        if (subject == QLatin1String("3ppl")) return QStringLiteral("oni / one");
-        if (subject == QLatin1String("1psing_m")) return QStringLiteral("ja (male speaker)");
-        if (subject == QLatin1String("1psing_f")) return QStringLiteral("ja (female speaker)");
-        if (subject == QLatin1String("2psing_m")) return QStringLiteral("ty (male listener)");
-        if (subject == QLatin1String("2psing_f")) return QStringLiteral("ty (female listener)");
-        if (subject == QLatin1String("3psing_m")) return QStringLiteral("on");
-        if (subject == QLatin1String("3psing_f")) return QStringLiteral("ona");
-        if (subject == QLatin1String("3psing_n")) return QStringLiteral("ono");
-        if (subject == QLatin1String("1ppl_mp")) return QStringLiteral("my (masculine-personal)");
-        if (subject == QLatin1String("1ppl_np")) return QStringLiteral("my (non-masculine-personal)");
-        if (subject == QLatin1String("2ppl_mp")) return QStringLiteral("wy (masculine-personal)");
-        if (subject == QLatin1String("2ppl_np")) return QStringLiteral("wy (non-masculine-personal)");
-        if (subject == QLatin1String("3ppl_mp")) return QStringLiteral("oni");
-        if (subject == QLatin1String("3ppl_np")) return QStringLiteral("one");
-        return subject;
-    }
-    if (subject == QLatin1String("1psing")) return QStringLiteral("yo");
-    if (subject == QLatin1String("1ppl")) return QStringLiteral("nosotros / nosotras");
-    if (subject == QLatin1String("2pfam")) return QStringLiteral("tú");
-    if (subject == QLatin1String("2ppol")) return QStringLiteral("usted");
-    if (subject == QLatin1String("2ppl")) return QStringLiteral("ustedes");
-    if (subject == QLatin1String("3psing")) return QStringLiteral("él / ella");
-    if (subject == QLatin1String("3ppl")) return QStringLiteral("ellos / ellas");
-    return subject;
+    return packFeatureLabel(language, QStringLiteral("subject"), subject);
 }

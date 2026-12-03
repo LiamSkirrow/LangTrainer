@@ -82,6 +82,17 @@ class PackValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(PackError, "status: expected a nonempty string"):
             validate(self.path)
 
+    def test_morphology_rule_values_are_strings(self):
+        self.write_data(lambda data: data["morphology"]["regular_present_endings"]
+                        ["ar"].update({"1psing": 5}))
+        with self.assertRaisesRegex(PackError, "morphology.*expected"):
+            validate(self.path)
+
+    def test_legacy_attempt_name_is_nonempty(self):
+        self.write_data(lambda data: data["language"].update(legacy_attempt_name=""))
+        with self.assertRaisesRegex(PackError, "legacy_attempt_name.*nonempty"):
+            validate(self.path)
+
     def test_runtime_subset_rejects_yaml_anchors(self):
         self.path.write_text(self.source + "\n# unsupported\nextra: &name value\n", encoding="utf-8")
         with self.assertRaisesRegex(PackError, "outside the runtime pack subset"):

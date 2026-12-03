@@ -4,6 +4,7 @@ language:
   display_name: Russian (Русский)
   autonym: Русский
   locale: ru-RU
+  legacy_attempt_name: Russian
   sort_order: 20
 parts_of_speech:
   verb: Verb
@@ -52,6 +53,18 @@ form_sets:
     groups:
       - number: [singular]
         case: [nominative, accusative, dative, genitive, instrumental, prepositional]
+morphology:
+  preposition_variant_trigger:
+    first_chars: сзшж
+    second_chars: бвгджзйклмнпрстфхцчшщ
+    initial_strings: [щ]
+  preposition_variants:
+    с / со:
+      short: с
+      long: со
+    рядом с / со:
+      short: рядом с
+      long: рядом со
 keyboard:
   rows: [йцукенгшщзхъ, фывапролджэ, ячсмитьбюё]
 answer:

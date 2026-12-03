@@ -47,7 +47,7 @@ PronounFormsDialog::PronounFormsDialog(const PronounCatalog &catalog,
             auto *item = new QTreeWidgetItem(forms);
             item->setText(0, caseName(caseKey));
             item->setText(1, catalog.answers(pronoun, caseKey).join(QStringLiteral(" / ")));
-            item->setText(2, fluency.formRating(QStringLiteral("German"),
+            item->setText(2, fluency.formRating(QStringLiteral("de-DE"),
                 QStringLiteral("pronoun"), pronoun,
                 FluencyKey::pronoun(caseKey, {}, {})));
         }
@@ -67,7 +67,7 @@ PronounFormsDialog::PronounFormsDialog(const PronounCatalog &catalog,
                     caseItem->setText(0, caseName(caseKey));
                     caseItem->setText(1, catalog.answers(pronoun, caseKey, use, referent)
                                               .join(QStringLiteral(" / ")));
-                    caseItem->setText(2, fluency.formRating(QStringLiteral("German"),
+                    caseItem->setText(2, fluency.formRating(QStringLiteral("de-DE"),
                         QStringLiteral("pronoun"), pronoun,
                         FluencyKey::pronoun(caseKey, use, referent)));
                 }

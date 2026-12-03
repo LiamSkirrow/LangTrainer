@@ -1,5 +1,6 @@
 #include "polishoptionsdialog.h"
 #include "polishadjectivedata.h"
+#include "packdata.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -12,18 +13,18 @@
 #include <QVBoxLayout>
 
 namespace {
-const QStringList cases = {QStringLiteral("nominative"), QStringLiteral("genitive"),
-    QStringLiteral("dative"), QStringLiteral("accusative"), QStringLiteral("instrumental"),
-    QStringLiteral("locative"), QStringLiteral("vocative")};
-const QStringList numbers = {QStringLiteral("singular"), QStringLiteral("plural")};
-const QStringList nounClasses = {QStringLiteral("m_personal"), QStringLiteral("m_animate"),
-    QStringLiteral("m_inanimate"), QStringLiteral("f"), QStringLiteral("n")};
+QStringList cases() { return packFormValues(QStringLiteral("pl-PL"),
+    QStringLiteral("adjective"), QStringLiteral("case")); }
+QStringList numbers() { return packFormValues(QStringLiteral("pl-PL"),
+    QStringLiteral("adjective"), QStringLiteral("number")); }
+QStringList nounClasses() { return packMorphologyList(QStringLiteral("pl-PL"),
+    {QStringLiteral("noun_class_choices")}); }
 }
 
 PolishOptionsDialog::PolishOptionsDialog(bool prepositionMode, QWidget *parent)
     : QDialog(parent), prepositionMode_(prepositionMode),
-      settingsPrefix_(prepositionMode ? QStringLiteral("Polish/prepositionPhrases/")
-                                     : QStringLiteral("Polish/adjectiveDeclension/"))
+      settingsPrefix_(prepositionMode ? QStringLiteral("pl-PL/prepositionPhrases/")
+                                     : QStringLiteral("pl-PL/adjectiveDeclension/"))
 {
     setWindowTitle(prepositionMode ? QStringLiteral("Choose Polish phrase targets")
                                    : QStringLiteral("Choose Polish adjective targets"));
@@ -40,15 +41,15 @@ PolishOptionsDialog::PolishOptionsDialog(bool prepositionMode, QWidget *parent)
         auto *caseGroup = new QGroupBox("Cases");
         auto *caseLayout = new QVBoxLayout(caseGroup);
         QStringList caseLabels;
-        for (const QString &caseKey : cases) caseLabels.append(caseName(caseKey));
-        addChecks(caseLayout, settingsPrefix_ + QStringLiteral("cases"), cases, caseLabels, caseBoxes_);
+        for (const QString &caseKey : cases()) caseLabels.append(caseName(caseKey));
+        addChecks(caseLayout, settingsPrefix_ + QStringLiteral("cases"), cases(), caseLabels, caseBoxes_);
         filters->addWidget(caseGroup);
         auto *classGroup = new QGroupBox("Noun types");
         auto *classLayout = new QVBoxLayout(classGroup);
         QStringList classLabels;
-        for (const QString &nounClass : nounClasses)
+        for (const QString &nounClass : nounClasses())
             classLabels.append(polishNounClassName(nounClass));
-        addChecks(classLayout, settingsPrefix_ + QStringLiteral("nounClasses"), nounClasses,
+        addChecks(classLayout, settingsPrefix_ + QStringLiteral("nounClasses"), nounClasses(),
                   classLabels, classBoxes_);
         filters->addWidget(classGroup);
         layout->addLayout(filters);
@@ -59,10 +60,11 @@ PolishOptionsDialog::PolishOptionsDialog(bool prepositionMode, QWidget *parent)
     const QString numberKey = settingsPrefix_ + QStringLiteral("numbers");
     const bool hasSavedNumbers = settings.contains(numberKey);
     const QStringList savedNumbers = settings.value(numberKey).toStringList();
-    for (int i = 0; i < numbers.size(); ++i) {
-        auto *box = new QCheckBox(i == 0 ? QStringLiteral("Singular") : QStringLiteral("Plural"));
-        box->setChecked(!hasSavedNumbers || savedNumbers.contains(numbers.at(i)));
-        numberBoxes_.insert(numbers.at(i), box);
+    for (const QString &number : numbers()) {
+        auto *box = new QCheckBox(packFeatureLabel(QStringLiteral("pl-PL"),
+            QStringLiteral("number"), number));
+        box->setChecked(!hasSavedNumbers || savedNumbers.contains(number));
+        numberBoxes_.insert(number, box);
         numberLayout->addWidget(box);
         connect(box, &QCheckBox::toggled, this, [this] { updateStart(); });
     }
@@ -126,9 +128,9 @@ QStringList PolishOptionsDialog::checked(const QStringList &keys,
 PolishExerciseOptions PolishOptionsDialog::options() const
 {
     PolishExerciseOptions chosen;
-    chosen.cases = prepositionMode_ ? cases : checked(cases, caseBoxes_);
-    chosen.numbers = checked(numbers, numberBoxes_);
-    chosen.nounClasses = prepositionMode_ ? nounClasses : checked(nounClasses, classBoxes_);
+    chosen.cases = prepositionMode_ ? cases() : checked(cases(), caseBoxes_);
+    chosen.numbers = checked(numbers(), numberBoxes_);
+    chosen.nounClasses = prepositionMode_ ? nounClasses() : checked(nounClasses(), classBoxes_);
     chosen.sessionLimit = sessionLimit_->currentData().toInt();
     return chosen;
 }

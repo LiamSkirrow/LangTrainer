@@ -1,15 +1,12 @@
 #include "polishadjectivedata.h"
 #include "vocabstore.h"
+#include "packdata.h"
 
 namespace {
 QString formKey(const QString &number, const QString &caseKey, const QString &nounClass)
 {
-    QString type = nounClass;
-    if (number == QLatin1String("plural"))
-        type = nounClass == QLatin1String("m_personal") ? QStringLiteral("m_personal")
-                                                       : QStringLiteral("other");
-    else if (nounClass == QLatin1String("m_personal"))
-        type = QStringLiteral("m_animate");
+    const QString type = packMorphologyValue(QStringLiteral("pl-PL"),
+        {QStringLiteral("adjective_noun_class"), number, nounClass});
     return number + QLatin1Char('-') + caseKey + QLatin1Char('-') + type;
 }
 }
@@ -23,10 +20,10 @@ QString PolishAdjectiveCatalog::form(const QString &adjective, const QString &no
 bool loadPolishAdjectiveCatalog(PolishAdjectiveCatalog &catalog, QString &error)
 {
     PolishAdjectiveCatalog loaded;
-    if (!loadNounCatalog(QStringLiteral("Polish"), loaded.nouns, error))
+    if (!loadNounCatalog(QStringLiteral("pl-PL"), loaded.nouns, error))
         return false;
     QVector<VocabEntry> words;
-    if (!VocabularyStore::load(QStringLiteral("Polish"), QStringLiteral("adjective"), words, error))
+    if (!VocabularyStore::load(QStringLiteral("pl-PL"), QStringLiteral("adjective"), words, error))
         return false;
     if (words.isEmpty()) {
         error = QStringLiteral("The Polish adjective list is empty.");
@@ -61,10 +58,5 @@ bool loadPolishAdjectiveCatalog(PolishAdjectiveCatalog &catalog, QString &error)
 
 QString polishNounClassName(const QString &nounClass)
 {
-    if (nounClass == QLatin1String("m_personal")) return QStringLiteral("Masculine personal");
-    if (nounClass == QLatin1String("m_animate")) return QStringLiteral("Masculine animate");
-    if (nounClass == QLatin1String("m_inanimate")) return QStringLiteral("Masculine inanimate");
-    if (nounClass == QLatin1String("f")) return QStringLiteral("Feminine");
-    if (nounClass == QLatin1String("n")) return QStringLiteral("Neuter");
-    return nounClass;
+    return packFeatureLabel(QStringLiteral("pl-PL"), QStringLiteral("noun_class"), nounClass);
 }

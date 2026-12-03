@@ -4,6 +4,7 @@ language:
   display_name: German (Deutsch)
   autonym: Deutsch
   locale: de-DE
+  legacy_attempt_name: German
   sort_order: 30
 parts_of_speech:
   verb: Verb
@@ -42,10 +43,23 @@ features:
     f: Feminine singular
     n: Neuter singular
     pl: Plural
+  pronoun_referent:
+    m: Masculine singular (der Mann)
+    f: Feminine singular (die Frau)
+    n: Neuter singular (das Kind)
+    pl: Plural (die Kinder)
   article_pattern:
     definite: Definite article (weak)
     mixed: Ein / kein / possessive (mixed)
     none: No article (strong)
+  preposition_article_type:
+    definite: Definite
+    indefinite: Indefinite (ein/eine)
+    none: No article
+  preposition_article_choice:
+    definite: Definite (der/die/das)
+    indefinite: Indefinite (ein/eine)
+    none: No article
 form_sets:
   verb:
     part_of_speech: verb
@@ -78,6 +92,119 @@ form_sets:
       - article_pattern: [definite, mixed, none]
         case: [nominative, accusative, dative, genitive]
         referent: [m, f, n, pl]
+morphology:
+  preposition_article_choices: [definite, indefinite, none]
+  adjective_endings:
+    definite:
+      nominative:
+        m: "e"
+        f: "e"
+        n: "e"
+        pl: "en"
+      accusative:
+        m: "en"
+        f: "e"
+        n: "e"
+        pl: "en"
+      dative:
+        m: "en"
+        f: "en"
+        n: "en"
+        pl: "en"
+      genitive:
+        m: "en"
+        f: "en"
+        n: "en"
+        pl: "en"
+    mixed:
+      nominative:
+        m: "er"
+        f: "e"
+        n: "es"
+        pl: "en"
+      accusative:
+        m: "en"
+        f: "e"
+        n: "es"
+        pl: "en"
+      dative:
+        m: "en"
+        f: "en"
+        n: "en"
+        pl: "en"
+      genitive:
+        m: "en"
+        f: "en"
+        n: "en"
+        pl: "en"
+    none:
+      nominative:
+        m: "er"
+        f: "e"
+        n: "es"
+        pl: "e"
+      accusative:
+        m: "en"
+        f: "e"
+        n: "es"
+        pl: "e"
+      dative:
+        m: "em"
+        f: "er"
+        n: "em"
+        pl: "en"
+      genitive:
+        m: "en"
+        f: "er"
+        n: "en"
+        pl: "er"
+  definite_articles:
+    nominative:
+      m: "der"
+      f: "die"
+      n: "das"
+      pl: "die"
+    accusative:
+      m: "den"
+      f: "die"
+      n: "das"
+      pl: "die"
+    dative:
+      m: "dem"
+      f: "der"
+      n: "dem"
+      pl: "den"
+    genitive:
+      m: "des"
+      f: "der"
+      n: "des"
+      pl: "der"
+  mixed_determiner_endings:
+    nominative:
+      m: ""
+      f: "e"
+      n: ""
+      pl: "e"
+    accusative:
+      m: "en"
+      f: "e"
+      n: ""
+      pl: "e"
+    dative:
+      m: "em"
+      f: "er"
+      n: "em"
+      pl: "en"
+    genitive:
+      m: "es"
+      f: "er"
+      n: "es"
+      pl: "er"
+  mixed_determiner_stems:
+    m: [ein, kein, mein]
+    f: [ein, kein, mein]
+    n: [ein, kein, mein]
+    pl: [kein, kein, mein]
 keyboard:
   rows: [äöüÄÖÜß]
 answer:

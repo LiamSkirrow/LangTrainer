@@ -17,10 +17,11 @@ struct VocabEntry {
 };
 
 namespace VocabularyStore {
-QString packId(const QString &legacyLanguage);
+// Accepts a pack ID, or a legacy attempt name while importing old user words.
+QString packId(const QString &language);
 QString legacyLanguage(const QString &packId);
 QString legacyAttemptId(const QString &language, const QString &part, const QString &key);
-QString slotForLegacyForm(const QString &language, const QString &part, const QString &key);
+QString slotForLegacyForm(const QString &part, const QString &key);
 QString userDatabasePath();
 bool definition(const QString &language, QJsonObject &result, QString &error);
 bool load(const QString &language, const QString &part,

@@ -4,6 +4,8 @@
 #include "pronoundata.h"
 #include "adjectivedata.h"
 #include "polishadjectivedata.h"
+#include "vocabstore.h"
+#include "packdata.h"
 
 #include <QByteArray>
 #include <QDateTime>
@@ -44,7 +46,7 @@ QString &testDatabasePath()
 QString vocabularyId(const QString &language, const QString &partOfSpeech,
                      const QString &lemma)
 {
-    return QStringLiteral("builtin:%1").arg(packed({language, partOfSpeech, lemma}));
+    return VocabularyStore::legacyAttemptId(language, partOfSpeech, lemma);
 }
 
 QString drillName(const QString &partOfSpeech)
@@ -178,7 +180,7 @@ bool FluencyStore::record(const QString &language, const QString &partOfSpeech,
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     query.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     query.addBindValue(vocabularyId(language, partOfSpeech, lemma));
-    query.addBindValue(language);
+    query.addBindValue(VocabularyStore::packId(language));
     query.addBindValue(partOfSpeech);
     query.addBindValue(lemma);
     query.addBindValue(formKey);
@@ -261,12 +263,8 @@ QString germanAdjective(const QString &pattern, const QString &caseKey,
 QString polishAdjective(const QString &number, const QString &caseKey,
                         const QString &nounClass)
 {
-    QString type = nounClass;
-    if (number == QLatin1String("plural"))
-        type = nounClass == QLatin1String("m_personal") ? QStringLiteral("m_personal")
-                                                       : QStringLiteral("other");
-    else if (nounClass == QLatin1String("m_personal"))
-        type = QStringLiteral("m_animate");
+    const QString type = packMorphologyValue(QStringLiteral("pl-PL"),
+        {QStringLiteral("adjective_noun_class"), number, nounClass});
     return formParts({number, caseKey, type});
 }
 } // namespace FluencyKey
@@ -311,7 +309,7 @@ FluencySummary summarizePronoun(const FluencyStore &store, const PronounCatalog 
                         keys.insert(FluencyKey::pronoun(caseKey, use, referent));
         }
     }
-    return summarizeForms(store, QStringLiteral("German"), QStringLiteral("pronoun"), pronoun, keys);
+    return summarizeForms(store, QStringLiteral("de-DE"), QStringLiteral("pronoun"), pronoun, keys);
 }
 
 FluencySummary summarizeGermanAdjective(const FluencyStore &store,
@@ -324,7 +322,7 @@ FluencySummary summarizeGermanAdjective(const FluencyStore &store,
             for (const QString &referent : adjectiveReferents())
                 if (!catalog.form(adjective, pattern, caseKey, referent).isEmpty())
                     keys.insert(FluencyKey::germanAdjective(pattern, caseKey, referent));
-    return summarizeForms(store, QStringLiteral("German"), QStringLiteral("adjective"),
+    return summarizeForms(store, QStringLiteral("de-DE"), QStringLiteral("adjective"),
                           adjective, keys);
 }
 
@@ -339,6 +337,6 @@ FluencySummary summarizePolishAdjective(const FluencyStore &store,
         if (parts.size() == 3)
             keys.insert(FluencyKey::polishAdjective(parts.at(0), parts.at(1), parts.at(2)));
     }
-    return summarizeForms(store, QStringLiteral("Polish"), QStringLiteral("adjective"),
+    return summarizeForms(store, QStringLiteral("pl-PL"), QStringLiteral("adjective"),
                           adjective, keys);
 }

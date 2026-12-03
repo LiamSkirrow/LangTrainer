@@ -1,5 +1,6 @@
 #include "pronoundata.h"
 #include "vocabstore.h"
+#include "packdata.h"
 
 #include <QJsonArray>
 
@@ -29,7 +30,7 @@ QString PronounCatalog::displayName(const QString &pronoun) const
 bool loadGermanPronounCatalog(PronounCatalog &catalog, QString &error)
 {
     QJsonObject pack;
-    if (!VocabularyStore::definition(QStringLiteral("German"), pack, error)) return false;
+    if (!VocabularyStore::definition(QStringLiteral("de-DE"), pack, error)) return false;
     const QJsonObject formSet = pack.value(QStringLiteral("form_sets")).toObject()
                                    .value(QStringLiteral("personal_pronoun")).toObject();
     PronounCatalog loaded;
@@ -39,7 +40,7 @@ bool loadGermanPronounCatalog(PronounCatalog &catalog, QString &error)
             if (!loaded.cases.contains(caseKey)) loaded.cases.append(caseKey);
         }
     QVector<VocabEntry> words;
-    if (!VocabularyStore::load(QStringLiteral("German"), QStringLiteral("pronoun"), words, error))
+    if (!VocabularyStore::load(QStringLiteral("de-DE"), QStringLiteral("pronoun"), words, error))
         return false;
     if (words.isEmpty() || loaded.cases.isEmpty()) {
         error = QStringLiteral("The German pronoun list or cases are empty.");
@@ -90,15 +91,10 @@ bool loadGermanPronounCatalog(PronounCatalog &catalog, QString &error)
 
 QString pronounUseName(const QString &use)
 {
-    return use == QLatin1String("before")
-        ? QStringLiteral("Before a noun") : QStringLiteral("Standalone (replaces the noun)");
+    return packFeatureLabel(QStringLiteral("de-DE"), QStringLiteral("pronoun_use"), use);
 }
 
 QString pronounReferentName(const QString &referent)
 {
-    if (referent == QLatin1String("m")) return QStringLiteral("Masculine singular (der Mann)");
-    if (referent == QLatin1String("f")) return QStringLiteral("Feminine singular (die Frau)");
-    if (referent == QLatin1String("n")) return QStringLiteral("Neuter singular (das Kind)");
-    if (referent == QLatin1String("pl")) return QStringLiteral("Plural (die Kinder)");
-    return referent;
+    return packFeatureLabel(QStringLiteral("de-DE"), QStringLiteral("pronoun_referent"), referent);
 }

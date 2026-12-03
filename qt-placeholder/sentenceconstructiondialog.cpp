@@ -106,43 +106,43 @@ SentenceConstructionDialog::SentenceConstructionDialog(const GermanSentenceCatal
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(startButton_, &QPushButton::clicked, this, [this] {
         QSettings settings;
-        settings.setValue(QStringLiteral("German/sentences/focus"),
+        settings.setValue(QStringLiteral("de-DE/sentences/focus"),
                           focusGroup_->checkedButton()->property("sentenceFocus").toString());
-        settings.setValue(QStringLiteral("German/sentences/conjunctions"),
+        settings.setValue(QStringLiteral("de-DE/sentences/conjunctions"),
                           QStringList(conjunctions_.begin(), conjunctions_.end()));
-        settings.setValue(QStringLiteral("German/sentences/relativePronouns"),
+        settings.setValue(QStringLiteral("de-DE/sentences/relativePronouns"),
                           QStringList(relativePronouns_.begin(), relativePronouns_.end()));
-        settings.setValue(QStringLiteral("German/sentences/sessionSize"), sessionSize_->currentData());
+        settings.setValue(QStringLiteral("de-DE/sentences/sessionSize"), sessionSize_->currentData());
         accept();
     });
     layout->addWidget(buttons);
     QSettings settings;
-    const QString savedFocus = settings.value(QStringLiteral("German/sentences/focus"),
+    const QString savedFocus = settings.value(QStringLiteral("de-DE/sentences/focus"),
                                                QStringLiteral("present")).toString();
     for (auto *button : focusGroup_->buttons())
         if (button->property("sentenceFocus").toString() == savedFocus) button->setChecked(true);
     if (!focusGroup_->checkedButton()) focusGroup_->buttons().first()->setChecked(true);
-    if (settings.contains(QStringLiteral("German/sentences/conjunctions"))) {
-        for (const QString &key : settings.value(QStringLiteral("German/sentences/conjunctions")).toStringList())
+    if (settings.contains(QStringLiteral("de-DE/sentences/conjunctions"))) {
+        for (const QString &key : settings.value(QStringLiteral("de-DE/sentences/conjunctions")).toStringList())
             for (const auto &choice : conjunctionChoices)
                 if (choice.first == key) conjunctions_.insert(key);
     } else {
-        const QString oldChoice = settings.value(QStringLiteral("German/sentences/conjunction")).toString();
+        const QString oldChoice = settings.value(QStringLiteral("de-DE/sentences/conjunction")).toString();
         for (const auto &choice : conjunctionChoices)
             if (oldChoice.isEmpty() || oldChoice == choice.first) conjunctions_.insert(choice.first);
     }
-    if (settings.contains(QStringLiteral("German/sentences/relativePronouns"))) {
-        for (const QString &key : settings.value(QStringLiteral("German/sentences/relativePronouns")).toStringList())
+    if (settings.contains(QStringLiteral("de-DE/sentences/relativePronouns"))) {
+        for (const QString &key : settings.value(QStringLiteral("de-DE/sentences/relativePronouns")).toStringList())
             for (const auto &choice : relativeChoices)
                 if (choice.first == key) relativePronouns_.insert(key);
     } else {
-        const QString oldCase = settings.value(QStringLiteral("German/sentences/relativeCase")).toString();
+        const QString oldCase = settings.value(QStringLiteral("de-DE/sentences/relativeCase")).toString();
         for (const auto &choice : relativeChoices)
             if (oldCase.isEmpty() || choice.first.startsWith(oldCase + QLatin1Char(':')))
                 relativePronouns_.insert(choice.first);
     }
     const int sizeIndex = sessionSize_->findData(
-        settings.value(QStringLiteral("German/sentences/sessionSize"), 30));
+        settings.value(QStringLiteral("de-DE/sentences/sessionSize"), 30));
     if (sizeIndex >= 0) sessionSize_->setCurrentIndex(sizeIndex);
     connect(focusGroup_, &QButtonGroup::buttonToggled, this,
             [this](QAbstractButton *, bool) { updateSelection(); });

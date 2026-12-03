@@ -1,4 +1,5 @@
 #include "germanprepositionoptionsdialog.h"
+#include "packdata.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -12,10 +13,11 @@
 #include <QVBoxLayout>
 
 namespace {
-const QString settingsPrefix = QStringLiteral("German/prepositionPhrases/");
-const QStringList articleTypes = {QStringLiteral("definite"),
-                                  QStringLiteral("indefinite"), QStringLiteral("none")};
-const QStringList numbers = {QStringLiteral("singular"), QStringLiteral("plural")};
+const QString settingsPrefix = QStringLiteral("de-DE/prepositionPhrases/");
+QStringList articleTypes() { return packMorphologyList(QStringLiteral("de-DE"),
+    {QStringLiteral("preposition_article_choices")}); }
+QStringList numbers() { return packFormValues(QStringLiteral("de-DE"),
+    QStringLiteral("noun"), QStringLiteral("number")); }
 }
 
 GermanPrepositionOptionsDialog::GermanPrepositionOptionsDialog(
@@ -36,16 +38,22 @@ GermanPrepositionOptionsDialog::GermanPrepositionOptionsDialog(
     auto *filters = new QHBoxLayout;
     auto *articles = new QGroupBox("Article type");
     auto *articleLayout = new QVBoxLayout(articles);
-    addChecks(articleLayout, settingsPrefix + QStringLiteral("articleTypes"), articleTypes,
-              {QStringLiteral("Definite (der/die/das)"),
-               QStringLiteral("Indefinite (ein/eine)"),
-               QStringLiteral("No article")}, articleBoxes_);
+    QStringList articleLabels;
+    for (const QString &type : articleTypes())
+        articleLabels.append(packFeatureLabel(QStringLiteral("de-DE"),
+            QStringLiteral("preposition_article_choice"), type));
+    addChecks(articleLayout, settingsPrefix + QStringLiteral("articleTypes"), articleTypes(),
+              articleLabels, articleBoxes_);
     filters->addWidget(articles);
 
     auto *numberGroup = new QGroupBox("Number");
     auto *numberLayout = new QVBoxLayout(numberGroup);
-    addChecks(numberLayout, settingsPrefix + QStringLiteral("numbers"), numbers,
-              {QStringLiteral("Singular"), QStringLiteral("Plural")}, numberBoxes_);
+    QStringList numberLabels;
+    for (const QString &number : numbers())
+        numberLabels.append(packFeatureLabel(QStringLiteral("de-DE"),
+            QStringLiteral("number"), number));
+    addChecks(numberLayout, settingsPrefix + QStringLiteral("numbers"), numbers(),
+              numberLabels, numberBoxes_);
     filters->addWidget(numberGroup);
     layout->addLayout(filters);
 
@@ -120,8 +128,8 @@ QStringList GermanPrepositionOptionsDialog::checked(
 GermanPrepositionOptions GermanPrepositionOptionsDialog::options() const
 {
     GermanPrepositionOptions chosen;
-    chosen.articleTypes = checked(articleTypes, articleBoxes_);
-    chosen.numbers = checked(numbers, numberBoxes_);
+    chosen.articleTypes = checked(articleTypes(), articleBoxes_);
+    chosen.numbers = checked(numbers(), numberBoxes_);
     chosen.sessionLimit = sessionLimit_->currentData().toInt();
     return chosen;
 }

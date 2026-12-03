@@ -43,7 +43,7 @@ bool CustomVocabulary::save(const CustomWord &word, QString &error)
                 required.insert(number + QLatin1Char('-') + caseKey);
         const QString gender = word.detail.section(QLatin1Char('|'), 0, 0);
         if (!QStringList{QStringLiteral("m"), QStringLiteral("f"), QStringLiteral("n")}.contains(gender) ||
-            (word.language == QLatin1String("Polish") &&
+            (word.language == QLatin1String("pl-PL") &&
              !QStringList{QStringLiteral("m_personal"), QStringLiteral("m_animate"),
                           QStringLiteral("m_inanimate"), QStringLiteral("f"),
                           QStringLiteral("n")}.contains(word.detail.section(QLatin1Char('|'), 1, 1)))) {
@@ -51,7 +51,7 @@ bool CustomVocabulary::save(const CustomWord &word, QString &error)
             return false;
         }
     } else if (word.part == QLatin1String("pronoun") &&
-               word.language == QLatin1String("German")) {
+               word.language == QLatin1String("de-DE")) {
         PronounCatalog catalog;
         if (!loadGermanPronounCatalog(catalog, error)) return false;
         duplicate = catalog.pronouns.contains(word.lemma) ||
@@ -67,7 +67,7 @@ bool CustomVocabulary::save(const CustomWord &word, QString &error)
                         required.insert(QStringLiteral("%1-%2-%3").arg(use, referent, caseKey));
         }
     } else if (word.part == QLatin1String("adjective") &&
-               word.language == QLatin1String("German")) {
+               word.language == QLatin1String("de-DE")) {
         AdjectiveCatalog catalog;
         if (!loadGermanAdjectiveCatalog(catalog, error)) return false;
         duplicate = catalog.adjectives.contains(word.lemma);
@@ -80,7 +80,7 @@ bool CustomVocabulary::save(const CustomWord &word, QString &error)
                 for (const QString &referent : adjectiveReferents())
                     required.insert(pattern + QLatin1Char('-') + caseKey + QLatin1Char('-') + referent);
     } else if (word.part == QLatin1String("adjective") &&
-               word.language == QLatin1String("Polish")) {
+               word.language == QLatin1String("pl-PL")) {
         PolishAdjectiveCatalog catalog;
         if (!loadPolishAdjectiveCatalog(catalog, error)) return false;
         duplicate = catalog.adjectives.contains(word.lemma);
@@ -103,18 +103,17 @@ bool CustomVocabulary::save(const CustomWord &word, QString &error)
     QJsonObject features;
     if (word.part == QLatin1String("noun")) {
         features.insert(QStringLiteral("gender"), word.detail.section(QLatin1Char('|'), 0, 0));
-        if (word.language == QLatin1String("Polish"))
+        if (word.language == QLatin1String("pl-PL"))
             features.insert(QStringLiteral("noun_class"), word.detail.section(QLatin1Char('|'), 1, 1));
     } else if (word.part == QLatin1String("pronoun")) {
         features.insert(QStringLiteral("kind"), word.detail);
     } else if (word.part == QLatin1String("adjective") &&
-               word.language == QLatin1String("German")) {
+               word.language == QLatin1String("de-DE")) {
         features.insert(QStringLiteral("stem"), word.detail);
     }
     QHash<QString, QStringList> forms;
     for (auto it = word.forms.cbegin(); it != word.forms.cend(); ++it) {
-        const QString slot = VocabularyStore::slotForLegacyForm(
-            word.language, word.part, it.key());
+        const QString slot = VocabularyStore::slotForLegacyForm(word.part, it.key());
         if (slot.isEmpty()) {
             error = QStringLiteral("Unsupported form key: %1").arg(it.key());
             return false;

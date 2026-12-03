@@ -1,4 +1,5 @@
 #include "polishadjectiveformsdialog.h"
+#include "packdata.h"
 #include "fluency.h"
 
 #include <QDialogButtonBox>
@@ -35,24 +36,22 @@ PolishAdjectiveFormsDialog::PolishAdjectiveFormsDialog(
     table->header()->setStretchLastSection(true);
     for (const QString &number : catalog.nouns.numbers) {
         auto *group = new QTreeWidgetItem(table);
-        group->setText(0, number == QLatin1String("plural")
-                              ? QStringLiteral("Plural") : QStringLiteral("Singular"));
+        group->setText(0, packFeatureLabel(QStringLiteral("pl-PL"),
+            QStringLiteral("number"), number));
         for (const QString &caseKey : catalog.nouns.cases) {
-            const QStringList types = number == QLatin1String("singular")
-                ? QStringList{QStringLiteral("m_personal"), QStringLiteral("m_animate"),
-                              QStringLiteral("m_inanimate"), QStringLiteral("f"), QStringLiteral("n")}
-                : QStringList{QStringLiteral("m_personal"), QStringLiteral("other")};
+            const QStringList types = packMorphologyList(QStringLiteral("pl-PL"),
+                {number == QLatin1String("singular") ? QStringLiteral("noun_class_choices")
+                                                    : QStringLiteral("noun_class_display_plural")});
             for (const QString &type : types) {
+                const QString mappedType = packMorphologyValue(QStringLiteral("pl-PL"),
+                    {QStringLiteral("adjective_noun_class"), number, type});
                 const QString key = number + QLatin1Char('-') + caseKey + QLatin1Char('-') +
-                    (number == QLatin1String("singular") && type == QLatin1String("m_personal")
-                         ? QStringLiteral("m_animate") : type);
+                    mappedType;
                 auto *item = new QTreeWidgetItem(group);
                 item->setText(0, caseName(caseKey));
-                item->setText(1, type == QLatin1String("other")
-                                     ? QStringLiteral("Non-masculine-personal")
-                                     : polishNounClassName(type));
+                item->setText(1, polishNounClassName(type));
                 item->setText(2, catalog.forms.value(key).value(adjective));
-                item->setText(3, fluency.formRating(QStringLiteral("Polish"),
+                item->setText(3, fluency.formRating(QStringLiteral("pl-PL"),
                     QStringLiteral("adjective"), adjective,
                     FluencyKey::polishAdjective(number, caseKey, type)));
             }

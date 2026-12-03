@@ -4,6 +4,7 @@ language:
   display_name: Spanish (Español)
   autonym: Español
   locale: es-MX
+  legacy_attempt_name: Spanish
   sort_order: 10
 parts_of_speech:
   verb: Verb
@@ -36,6 +37,32 @@ form_sets:
     groups:
       - tense: [present, present_cont, simple_past, imperfect_past, present_perf, pluperfect, future, future_perf, conditional, conditional_perf]
         subject: [1psing, 1ppl, 2pfam, 2ppol, 2ppl, 3psing, 3ppl]
+morphology:
+  regular_present_endings:
+    ar:
+      1psing: o
+      2pfam: as
+      2ppol: a
+      3psing: a
+      1ppl: amos
+      2ppl: an
+      3ppl: an
+    er:
+      1psing: o
+      2pfam: es
+      2ppol: e
+      3psing: e
+      1ppl: emos
+      2ppl: en
+      3ppl: en
+    ir:
+      1psing: o
+      2pfam: es
+      2ppol: e
+      3psing: e
+      1ppl: imos
+      2ppl: en
+      3ppl: en
 keyboard:
   rows: [áéíóúüñ]
 answer:

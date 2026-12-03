@@ -191,7 +191,7 @@ void PronounExerciseDialog::checkAnswer()
             break;
         }
     }
-    FluencyStore().record(QStringLiteral("German"), QStringLiteral("pronoun"), prompt.pronoun,
+    FluencyStore().record(QStringLiteral("de-DE"), QStringLiteral("pronoun"), prompt.pronoun,
         FluencyKey::pronoun(prompt.caseKey, prompt.use, prompt.referent), correct);
     if (correct)
         ++correct_;
@@ -216,7 +216,7 @@ void PronounExerciseDialog::revealAnswer()
 {
     ++skipped_;
     const Prompt &prompt = prompts_.at(questionIndex_);
-    FluencyStore().record(QStringLiteral("German"), QStringLiteral("pronoun"), prompt.pronoun,
+    FluencyStore().record(QStringLiteral("de-DE"), QStringLiteral("pronoun"), prompt.pronoun,
         FluencyKey::pronoun(prompt.caseKey, prompt.use, prompt.referent), AttemptOutcome::Revealed);
     feedbackLabel_->setText(QStringLiteral("Answer: %1 (%2 case).")
                                 .arg(displayAnswers(prompt.answers), caseName(prompt.caseKey)));

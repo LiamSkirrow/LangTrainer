@@ -4,6 +4,7 @@ language:
   display_name: Polish (Polski)
   autonym: Polski
   locale: pl-PL
+  legacy_attempt_name: Polish
   sort_order: 40
 parts_of_speech:
   verb: Verb
@@ -52,7 +53,7 @@ features:
     m_inanimate: Masculine inanimate
     f: Feminine
     n: Neuter
-    other: Other plural
+    other: Non-masculine-personal
 form_sets:
   verb:
     part_of_speech: verb
@@ -78,6 +79,23 @@ form_sets:
       - number: [plural]
         case: [nominative, genitive, dative, accusative, instrumental, locative, vocative]
         noun_class: [m_personal, other]
+morphology:
+  noun_class_choices: [m_personal, m_animate, m_inanimate, f, n]
+  noun_class_display_plural: [m_personal, other]
+  adjective_noun_class:
+    singular:
+      m_personal: m_animate
+      m_animate: m_animate
+      m_inanimate: m_inanimate
+      f: f
+      n: n
+    plural:
+      m_personal: m_personal
+      m_animate: other
+      m_inanimate: other
+      f: other
+      n: other
+      other: other
 keyboard:
   rows: [ąćęłńóśźż]
 answer:

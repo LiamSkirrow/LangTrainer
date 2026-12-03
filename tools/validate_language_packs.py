@@ -108,6 +108,20 @@ def answer_policy(value: object, path: str, *, partial: bool = False) -> None:
             fail(f"{path}.{key}", "expected true or false")
 
 
+def morphology(value: object, path: str) -> None:
+    if isinstance(value, str):
+        return
+    if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+        return
+    if isinstance(value, dict) and value:
+        for key, item in value.items():
+            if not isinstance(key, str) or not key:
+                fail(path, "expected nonempty string keys")
+            morphology(item, f"{path}.{key}")
+        return
+    fail(path, "expected nested mapping, string, or nonempty string list")
+
+
 def validate(path: Path) -> tuple[str, int, int]:
     try:
         source = path.read_text(encoding="utf-8")
@@ -138,12 +152,13 @@ def validate(path: Path) -> tuple[str, int, int]:
     pack = mapping(pack, root, {
         "schema_version", "language", "parts_of_speech", "features",
         "form_sets", "modes", "keyboard", "answer",
-    })
+    }, {"morphology"})
     if type(pack["schema_version"]) is not int or pack["schema_version"] != 1:
         fail(f"{root}.schema_version", "expected version 1")
 
     language = mapping(pack["language"], f"{root}.language",
-                       {"id", "display_name", "autonym", "locale"}, {"sort_order"})
+                       {"id", "display_name", "autonym", "locale"},
+                       {"sort_order", "legacy_attempt_name"})
     language_id = string(language["id"], f"{root}.language.id")
     if not LANGUAGE_ID.fullmatch(language_id):
         fail(f"{root}.language.id", "expected a BCP-47-style ID such as es-MX")
@@ -151,6 +166,9 @@ def validate(path: Path) -> tuple[str, int, int]:
         fail(f"{root}.language.id", "must match the pack directory name")
     for key in ("display_name", "autonym", "locale"):
         string(language[key], f"{root}.language.{key}")
+    if "legacy_attempt_name" in language:
+        string(language["legacy_attempt_name"],
+               f"{root}.language.legacy_attempt_name")
     if not LANGUAGE_ID.fullmatch(language["locale"]):
         fail(f"{root}.language.locale", "expected a BCP-47-style locale")
     if "sort_order" in language and (
@@ -174,6 +192,8 @@ def validate(path: Path) -> tuple[str, int, int]:
     keyboard = mapping(pack["keyboard"], f"{root}.keyboard", {"rows"})
     strings(keyboard["rows"], f"{root}.keyboard.rows", unique=False)
     answer_policy(pack["answer"], f"{root}.answer")
+    if "morphology" in pack:
+        morphology(pack["morphology"], f"{root}.morphology")
 
     form_sets = labeled_mapping(pack["form_sets"], f"{root}.form_sets")
     slots: set[str] = set()

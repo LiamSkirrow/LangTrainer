@@ -107,7 +107,7 @@ bool readEntries(QSqlDatabase db, const QString &languageId, const QString &part
 }
 
 bool insertWord(QSqlDatabase db, const QString &id, const QString &languageId,
-                const QString &legacyLanguage, const QString &part,
+                const QString &part,
                 const QString &entryKey, const QString &lemma,
                 const QString &english, const QJsonObject &features,
                 const QHash<QString, QStringList> &forms, int order, QString &error)
@@ -124,7 +124,7 @@ bool insertWord(QSqlDatabase db, const QString &id, const QString &languageId,
     word.addBindValue(english);
     word.addBindValue(QString::fromUtf8(QJsonDocument(features).toJson(QJsonDocument::Compact)));
     word.addBindValue(order);
-    word.addBindValue(VocabularyStore::legacyAttemptId(legacyLanguage, part, entryKey));
+    word.addBindValue(VocabularyStore::legacyAttemptId(languageId, part, entryKey));
     if (!word.exec()) { error = word.lastError().text(); return false; }
     QSqlQuery form(db);
     form.prepare(QStringLiteral(
@@ -186,17 +186,17 @@ bool migrateOldCustomWords(QSqlDatabase userDb, QString &error)
                 QJsonObject features;
                 if (part == QLatin1String("noun")) {
                     features.insert(QStringLiteral("gender"), detail.section(QLatin1Char('|'), 0, 0));
-                    if (language == QLatin1String("Polish"))
+                    if (languageId == QLatin1String("pl-PL"))
                         features.insert(QStringLiteral("noun_class"), detail.section(QLatin1Char('|'), 1, 1));
                 } else if (part == QLatin1String("pronoun")) {
                     features.insert(QStringLiteral("kind"), detail);
-                } else if (part == QLatin1String("adjective") && language == QLatin1String("German")) {
+                } else if (part == QLatin1String("adjective") && languageId == QLatin1String("de-DE")) {
                     features.insert(QStringLiteral("stem"), detail);
                 }
                 QHash<QString, QStringList> forms;
                 const QJsonObject oldForms = parsed.object();
                 for (auto it = oldForms.begin(); it != oldForms.end(); ++it) {
-                    const QString slot = VocabularyStore::slotForLegacyForm(language, part, it.key());
+                    const QString slot = VocabularyStore::slotForLegacyForm(part, it.key());
                     if (slot.isEmpty() || !it.value().isString()) {
                         error = QStringLiteral("Cannot migrate %1 form %2.").arg(key, it.key());
                         userDb.rollback(); return false;
@@ -204,7 +204,7 @@ bool migrateOldCustomWords(QSqlDatabase userDb, QString &error)
                     forms[slot].append(it.value().toString());
                 }
                 if (!insertWord(userDb, QUuid::createUuid().toString(QUuid::WithoutBraces),
-                                languageId, language, part, key, key, rows.value(3).toString(),
+                                languageId, part, key, key, rows.value(3).toString(),
                                 features, forms, order++, error)) {
                     userDb.rollback(); return false;
                 }
@@ -321,19 +321,35 @@ bool sameWord(const VocabEntry &left, const VocabEntry &right)
            left.lemma == right.lemma && left.english == right.english &&
            left.features == right.features && left.forms == right.forms;
 }
-}
 
-QString VocabularyStore::packId(const QString &legacyLanguage)
+struct LanguageAliases {
+    QHash<QString, QString> ids;
+    QHash<QString, QString> oldNames;
+};
+
+LanguageAliases &languageAliases()
 {
-    if (legacyLanguage == QLatin1String("Spanish")) return QStringLiteral("es-MX");
-    if (legacyLanguage == QLatin1String("Russian")) return QStringLiteral("ru-RU");
-    if (legacyLanguage == QLatin1String("German")) return QStringLiteral("de-DE");
-    if (legacyLanguage == QLatin1String("Polish")) return QStringLiteral("pl-PL");
-    return {};
+    static LanguageAliases aliases = [] {
+        LanguageAliases result;
+        for (const LanguagePack &pack : discoverLanguagePacks().packs) {
+            const QString oldName = pack.definition.value(QStringLiteral("language")).toObject()
+                                        .value(QStringLiteral("legacy_attempt_name")).toString();
+            result.ids.insert(pack.id, pack.id);
+            result.oldNames.insert(pack.id, oldName.isEmpty() ? pack.id : oldName);
+            if (!oldName.isEmpty()) result.ids.insert(oldName, pack.id);
+        }
+        return result;
+    }();
+    return aliases;
+}
 }
 
-QString VocabularyStore::slotForLegacyForm(const QString &language, const QString &part,
-                                           const QString &key)
+QString VocabularyStore::packId(const QString &language)
+{
+    return languageAliases().ids.value(language);
+}
+
+QString VocabularyStore::slotForLegacyForm(const QString &part, const QString &key)
 {
     if (part == QLatin1String("verb") && key.startsWith(QLatin1String("Verbs-")))
         return QStringLiteral("verb.%1").arg(QString(key.mid(6)).replace(QLatin1Char('-'), QLatin1Char('.')));
@@ -345,8 +361,7 @@ QString VocabularyStore::slotForLegacyForm(const QString &language, const QStrin
         return QStringLiteral("possessive_pronoun.%1")
             .arg(QString(key).replace(QLatin1Char('-'), QLatin1Char('.')));
     }
-    if (part == QLatin1String("adjective") &&
-        (language == QLatin1String("German") || language == QLatin1String("Polish")))
+    if (part == QLatin1String("adjective"))
         return QStringLiteral("adjective.%1")
             .arg(QString(key).replace(QLatin1Char('-'), QLatin1Char('.')));
     return {};
@@ -354,18 +369,15 @@ QString VocabularyStore::slotForLegacyForm(const QString &language, const QStrin
 
 QString VocabularyStore::legacyLanguage(const QString &id)
 {
-    if (id == QLatin1String("es-MX")) return QStringLiteral("Spanish");
-    if (id == QLatin1String("ru-RU")) return QStringLiteral("Russian");
-    if (id == QLatin1String("de-DE")) return QStringLiteral("German");
-    if (id == QLatin1String("pl-PL")) return QStringLiteral("Polish");
-    return {};
+    return languageAliases().oldNames.value(id);
 }
 
 QString VocabularyStore::legacyAttemptId(const QString &language, const QString &part,
                                          const QString &key)
 {
     QByteArray packed;
-    for (const QString &piece : {language, part, key}) {
+    const QString oldName = legacyLanguage(packId(language));
+    for (const QString &piece : {oldName.isEmpty() ? language : oldName, part, key}) {
         const QByteArray bytes = piece.toUtf8();
         packed += QByteArray::number(bytes.size()) + ':' + bytes;
     }
@@ -445,7 +457,7 @@ bool VocabularyStore::saveUser(const QString &language, const QString &part,
     if (!order.exec() || !order.next()) { error = order.lastError().text(); return false; }
     if (!db.transaction()) { error = db.lastError().text(); return false; }
     if (!insertWord(db, QUuid::createUuid().toString(QUuid::WithoutBraces), id,
-                    language, part, key, lemma, english, features, forms,
+                    part, key, lemma, english, features, forms,
                     order.value(0).toInt(), error) || !db.commit()) {
         if (error.isEmpty()) error = db.lastError().text();
         db.rollback(); return false;
@@ -655,7 +667,7 @@ bool VocabularyStore::importLanguageCsv(const QString &language, const QString &
     if (!db.transaction()) { error = db.lastError().text(); return false; }
     int order = existing.size();
     for (const VocabEntry &entry : toAdd) {
-        if (!insertWord(db, entry.id, id, language, entry.part, entry.key,
+        if (!insertWord(db, entry.id, id, entry.part, entry.key,
                         entry.lemma, entry.english, entry.features, entry.forms, order++, error)) {
             db.rollback(); added = skipped = 0; return false;
         }

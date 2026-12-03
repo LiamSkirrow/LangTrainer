@@ -1,4 +1,5 @@
 #include "adjectivetargetsdialog.h"
+#include "packdata.h"
 #include "adjectivedata.h"
 
 #include <QCheckBox>
@@ -13,7 +14,7 @@
 #include <QVBoxLayout>
 
 namespace {
-const QString settingsPrefix = QStringLiteral("German/adjectiveEndings/");
+const QString settingsPrefix = QStringLiteral("de-DE/adjectiveEndings/");
 }
 
 AdjectiveTargetsDialog::AdjectiveTargetsDialog(int adjectiveCount, QWidget *parent)
@@ -40,8 +41,8 @@ AdjectiveTargetsDialog::AdjectiveTargetsDialog(int adjectiveCount, QWidget *pare
     auto *filters = new QHBoxLayout;
     auto *cases = new QGroupBox("Case");
     auto *caseLayout = new QVBoxLayout(cases);
-    const QStringList caseKeys = {QStringLiteral("nominative"), QStringLiteral("accusative"),
-                                  QStringLiteral("dative"), QStringLiteral("genitive")};
+    const QStringList caseKeys = packFormValues(QStringLiteral("de-DE"),
+        QStringLiteral("adjective"), QStringLiteral("case"));
     QStringList caseLabels;
     for (const QString &key : caseKeys) caseLabels.append(caseName(key));
     addChecks(caseLayout, settingsPrefix + QStringLiteral("cases"),

@@ -86,12 +86,30 @@ QPushButton *addPracticeRow(QGridLayout *layout, int row, const QString &name,
     return button;
 }
 
+void migrateLanguageSettings(const QVector<LanguagePack> &packs)
+{
+    QSettings settings;
+    const QStringList oldKeys = settings.allKeys();
+    for (const LanguagePack &pack : packs) {
+        const QString oldName = pack.definition.value(QStringLiteral("language")).toObject()
+                                    .value(QStringLiteral("legacy_attempt_name")).toString();
+        if (oldName.isEmpty() || oldName == pack.id) continue;
+        const QString prefix = oldName + QLatin1Char('/');
+        for (const QString &key : oldKeys) {
+            if (!key.startsWith(prefix)) continue;
+            const QString current = pack.id + key.mid(oldName.size());
+            if (!settings.contains(current)) settings.setValue(current, settings.value(key));
+        }
+    }
+}
+
 class MainWindow : public QMainWindow {
 public:
     MainWindow()
     {
         const PackDiscovery discovery = discoverLanguagePacks();
         packs_ = discovery.packs;
+        migrateLanguageSettings(packs_);
         setWindowTitle("LangTrainer");
         resize(800, 660);
         setMinimumSize(650, 560);
@@ -186,11 +204,11 @@ public:
         importButton->setEnabled(false);
         exportButton->setEnabled(false);
         connect(addWordButton, &QPushButton::clicked, this, [this, languagePicker] {
-            AddWordDialog dialog(legacyLanguage(languagePicker->currentData().toString()), this);
+            AddWordDialog dialog(languagePicker->currentData().toString(), this);
             dialog.exec();
         });
         connect(exportButton, &QPushButton::clicked, this, [this, languagePicker] {
-            const QString language = legacyLanguage(languagePicker->currentData().toString());
+            const QString language = languagePicker->currentData().toString();
             if (language.isEmpty()) return;
             bool accepted = false;
             const QString all = QStringLiteral("Pack and user-added words");
@@ -213,10 +231,10 @@ public:
                 QStringLiteral("Vocabulary saved to %1").arg(path));
         });
         connect(importButton, &QPushButton::clicked, this, [this, languagePicker] {
-            const QString language = legacyLanguage(languagePicker->currentData().toString());
+            const QString language = languagePicker->currentData().toString();
             if (language.isEmpty()) return;
             const QString path = QFileDialog::getOpenFileName(this,
-                QStringLiteral("Import vocabulary for %1").arg(language), QDir::homePath(),
+                QStringLiteral("Import vocabulary for %1").arg(packDisplayName(language)), QDir::homePath(),
                 QStringLiteral("CSV files (*.csv)"));
             if (path.isEmpty()) return;
             int added = 0, skipped = 0;
@@ -266,9 +284,9 @@ public:
                     practiceLayout->addStretch();
                     selectionHint->setText(QStringLiteral("%1 is selected. Choose a practice mode below.")
                                                .arg(pack.displayName));
-                    addWordButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
-                    importButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
-                    exportButton->setEnabled(!legacyLanguage(pack.id).isEmpty());
+                    addWordButton->setEnabled(true);
+                    importButton->setEnabled(true);
+                    exportButton->setEnabled(true);
                 });
     }
 
@@ -276,19 +294,11 @@ private:
     FluencyStore fluency_;
     QVector<LanguagePack> packs_;
 
-    static QString legacyLanguage(const QString &packId)
-    {
-        if (packId == QLatin1String("es-MX")) return QStringLiteral("Spanish");
-        if (packId == QLatin1String("ru-RU")) return QStringLiteral("Russian");
-        if (packId == QLatin1String("de-DE")) return QStringLiteral("German");
-        if (packId == QLatin1String("pl-PL")) return QStringLiteral("Polish");
-        return {};
-    }
-
     static bool supportsLegacyMode(const QString &packId, const QString &modeId)
     {
         if (modeId == QLatin1String("verb_conjugation"))
-            return !legacyLanguage(packId).isEmpty();
+            return QStringList{QStringLiteral("es-MX"), QStringLiteral("ru-RU"),
+                               QStringLiteral("de-DE"), QStringLiteral("pl-PL")}.contains(packId);
         if (modeId == QLatin1String("noun_declension") ||
             modeId == QLatin1String("prepositions"))
             return packId == QLatin1String("ru-RU") || packId == QLatin1String("de-DE") ||
@@ -327,8 +337,7 @@ private:
 
     void startPackMode(const QString &packId, const QString &modeId)
     {
-        const QString language = legacyLanguage(packId);
-        if (language.isEmpty()) return;
+        const QString language = packId;
         if (modeId == QLatin1String("verb_conjugation")) startVerbPractice(language);
         else if (modeId == QLatin1String("noun_declension")) startNounPractice(language);
         else if (modeId == QLatin1String("prepositions")) {
@@ -354,7 +363,7 @@ private:
         }
         VerbCatalog verbs;
         AdjectiveCatalog adjectives;
-        if (!loadVerbCatalog(QStringLiteral("German"), verbs, error) ||
+        if (!loadVerbCatalog(QStringLiteral("de-DE"), verbs, error) ||
             !loadGermanAdjectiveCatalog(adjectives, error)) {
             QMessageBox::critical(this, "Sentence data error", error);
             return;
@@ -378,7 +387,7 @@ private:
         config.instruction = "Check adjectives to practise. Highlight one to view its forms.";
         config.searchPlaceholder = "Search adjectives or English meanings...";
         config.itemName = "adjectives";
-        config.settingsKey = QStringLiteral("Polish/%1/selectedAdjectives").arg(modeKey);
+        config.settingsKey = QStringLiteral("pl-PL/%1/selectedAdjectives").arg(modeKey);
         config.continueLabel = "Next: targets";
         config.detailsLabel = "View forms...";
         config.showDetails = [&catalog](const QString &adjective, QWidget *parent) {
@@ -437,7 +446,7 @@ private:
         config.instruction = "Choose meanings. The required case is revealed after each answer.";
         config.searchPlaceholder = "Search prepositions or meanings...";
         config.itemName = "prepositions";
-        config.settingsKey = "Polish/prepositionPhrases/selectedPrepositions";
+        config.settingsKey = "pl-PL/prepositionPhrases/selectedPrepositions";
         config.continueLabel = "Next: adjectives";
         for (const QString &key : catalog.nouns.prepositions)
             config.options.append({key, QStringLiteral("%1 — %2")
@@ -475,7 +484,7 @@ private:
             "Possessive cards cover forms before a noun and standalone forms.";
         pronounConfig.searchPlaceholder = "Search pronouns or English meanings...";
         pronounConfig.itemName = "pronouns";
-        pronounConfig.settingsKey = "German/pronounDeclension/selectedPronouns";
+        pronounConfig.settingsKey = "de-DE/pronounDeclension/selectedPronouns";
         pronounConfig.continueLabel = "Next: cases";
         pronounConfig.detailsLabel = "View forms...";
         pronounConfig.showDetails = [&catalog](const QString &pronoun, QWidget *parent) {
@@ -500,7 +509,7 @@ private:
             "Choose cases to practise. Genitive personal pronouns are rare in everyday speech.";
         caseConfig.searchPlaceholder = "Search cases...";
         caseConfig.itemName = "cases";
-        caseConfig.settingsKey = "German/pronounDeclension/selectedCases";
+        caseConfig.settingsKey = "de-DE/pronounDeclension/selectedCases";
         caseConfig.continueLabel = "Start practice";
         for (const QString &caseKey : catalog.cases)
             caseConfig.options.append({caseKey, caseName(caseKey)});
@@ -527,7 +536,7 @@ private:
         config.instruction = "Check adjectives to practise. Highlight one to view its endings.";
         config.searchPlaceholder = "Search adjectives or English meanings...";
         config.itemName = "adjectives";
-        config.settingsKey = "German/adjectiveEndings/selectedAdjectives";
+        config.settingsKey = "de-DE/adjectiveEndings/selectedAdjectives";
         config.continueLabel = "Next: targets";
         config.detailsLabel = "View forms...";
         config.showDetails = [&catalog](const QString &adjective, QWidget *parent) {
@@ -563,7 +572,7 @@ private:
         }
 
         SelectionDialogConfig verbConfig;
-        verbConfig.title = QStringLiteral("Choose %1 verbs").arg(language);
+        verbConfig.title = QStringLiteral("Choose %1 verbs").arg(packDisplayName(language));
         verbConfig.instruction = "Check verbs to practise. Highlight one to view its forms.";
         verbConfig.searchPlaceholder = "Search verbs or English meanings...";
         verbConfig.itemName = "verbs";
@@ -587,7 +596,7 @@ private:
             return;
 
         SelectionDialogConfig tenseConfig;
-        tenseConfig.title = QStringLiteral("Choose %1 tenses").arg(language);
+        tenseConfig.title = QStringLiteral("Choose %1 tenses").arg(packDisplayName(language));
         tenseConfig.instruction = "Choose the tenses for this practice session.";
         tenseConfig.searchPlaceholder = "Search tenses...";
         tenseConfig.itemName = "tenses";
@@ -607,7 +616,7 @@ private:
                             const QString &continueLabel, QStringList &selected)
     {
         SelectionDialogConfig config;
-        config.title = QStringLiteral("Choose %1 nouns").arg(catalog.language);
+        config.title = QStringLiteral("Choose %1 nouns").arg(packDisplayName(catalog.language));
         config.instruction = "Check nouns to practise. Highlight one to view its forms.";
         config.searchPlaceholder = "Search nouns or English meanings...";
         config.itemName = "nouns";
@@ -622,9 +631,9 @@ private:
         sortedNouns.sort(Qt::CaseInsensitive);
         for (const QString &noun : sortedNouns) {
             const QString gender = catalog.gender.value(noun);
-            const QString article = gender == QLatin1String("m") ? QStringLiteral("der")
-                : gender == QLatin1String("f") ? QStringLiteral("die") : QStringLiteral("das");
-            const QString label = catalog.language == QLatin1String("German")
+            const QString article = packMorphologyValue(QStringLiteral("de-DE"),
+                {QStringLiteral("definite_articles"), QStringLiteral("nominative"), gender});
+            const QString label = catalog.language == QLatin1String("de-DE")
                 ? QStringLiteral("%1 %2 — %3").arg(article, noun, catalog.english.value(noun))
                 : QStringLiteral("%1 — %2").arg(noun, catalog.english.value(noun));
             const auto summary = summarizeNoun(fluency_, catalog, noun);
@@ -652,16 +661,16 @@ private:
 
         SelectionDialogConfig caseConfig;
         caseConfig.title = catalog.numbers.size() > 1
-            ? QStringLiteral("Choose %1 cases and numbers").arg(language)
-            : QStringLiteral("Choose %1 cases").arg(language);
+            ? QStringLiteral("Choose %1 cases and numbers").arg(packDisplayName(language))
+            : QStringLiteral("Choose %1 cases").arg(packDisplayName(language));
         caseConfig.instruction = catalog.numbers.size() > 1
             ? QStringLiteral("Choose the case and number combinations for this session.")
             : QStringLiteral("Choose the cases for this practice session.");
         caseConfig.searchPlaceholder = "Search cases...";
         caseConfig.itemName = catalog.numbers.size() > 1
             ? QStringLiteral("case/number combinations") : QStringLiteral("cases");
-        caseConfig.settingsKey = language == QLatin1String("Polish")
-            ? QStringLiteral("Polish/nounDeclension/selectedCaseNumbers")
+        caseConfig.settingsKey = language == QLatin1String("pl-PL")
+            ? QStringLiteral("pl-PL/nounDeclension/selectedCaseNumbers")
             : language + QStringLiteral("/nounDeclension/selectedCases");
         caseConfig.continueLabel = "Start practice";
         for (const QString &number : catalog.numbers) {
@@ -698,7 +707,7 @@ private:
             return;
 
         SelectionDialogConfig prepConfig;
-        prepConfig.title = QStringLiteral("Choose %1 prepositions").arg(language);
+        prepConfig.title = QStringLiteral("Choose %1 prepositions").arg(packDisplayName(language));
         prepConfig.instruction = "Choose prepositions. The required case is revealed after each answer.";
         prepConfig.searchPlaceholder = "Search prepositions or meanings...";
         prepConfig.itemName = "prepositions";
@@ -738,7 +747,7 @@ private:
             "the required case is revealed after each answer.";
         prepConfig.searchPlaceholder = "Search prepositions or meanings...";
         prepConfig.itemName = "prepositions";
-        prepConfig.settingsKey = "German/prepositions/selectedPrepositions";
+        prepConfig.settingsKey = "de-DE/prepositions/selectedPrepositions";
         prepConfig.continueLabel = "Next: adjectives";
         for (const QString &preposition : catalog.nouns.prepositions)
             prepConfig.options.append({preposition, QStringLiteral("%1 — %2")
@@ -753,7 +762,7 @@ private:
         adjectiveConfig.instruction = "Check adjectives to combine with the selected nouns and prepositions.";
         adjectiveConfig.searchPlaceholder = "Search adjectives or English meanings...";
         adjectiveConfig.itemName = "adjectives";
-        adjectiveConfig.settingsKey = "German/prepositionPhrases/selectedAdjectives";
+        adjectiveConfig.settingsKey = "de-DE/prepositionPhrases/selectedAdjectives";
         adjectiveConfig.continueLabel = "Next: article types";
         adjectiveConfig.detailsLabel = "View forms...";
         adjectiveConfig.showDetails = [&catalog](const QString &adjective, QWidget *parent) {
@@ -812,8 +821,29 @@ int main(int argc, char *argv[])
         QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, testSettings.path());
         FluencyStore::setDatabasePathForTesting(
             testSettings.filePath(QStringLiteral("app-attempts.sqlite")));
+        QSettings().setValue(QStringLiteral("German/pronounDeclension/selectedCases"),
+                             QStringList{QStringLiteral("dative")});
         QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("langtrainer"));
         MainWindow modeSmoke;
+        if (packFeatureLabel(QStringLiteral("de-DE"), QStringLiteral("tense"),
+                             QStringLiteral("simple_past")) != QStringLiteral("Simple past (Präteritum)") ||
+            regularGermanAdjectiveForm(QStringLiteral("gut"), QStringLiteral("none"),
+                QStringLiteral("dative"), QStringLiteral("m")) != QLatin1String("gutem") ||
+            adjectiveDeterminer(QStringLiteral("definite"), QStringLiteral("dative"),
+                QStringLiteral("f"), 0) != QLatin1String("der") ||
+            adjectiveDeterminer(QStringLiteral("mixed"), QStringLiteral("genitive"),
+                QStringLiteral("m"), 0) != QLatin1String("eines") ||
+            packMorphologyValue(QStringLiteral("es-MX"),
+                {QStringLiteral("regular_present_endings"), QStringLiteral("ar"),
+                 QStringLiteral("2pfam")}) != QLatin1String("as")) {
+            qCritical() << "Pack labels or morphology rules were not loaded correctly.";
+            return 1;
+        }
+        if (QSettings().value(QStringLiteral("de-DE/pronounDeclension/selectedCases"))
+                .toStringList() != QStringList{QStringLiteral("dative")}) {
+            qCritical() << "Saved language selections were not migrated to pack IDs.";
+            return 1;
+        }
         auto *packPicker = modeSmoke.findChild<QComboBox *>(QStringLiteral("languagePicker"));
         if (!packPicker || packPicker->count() < 5 ||
             packPicker->findData(QStringLiteral("de-DE")) < 0 ||
@@ -845,30 +875,30 @@ int main(int argc, char *argv[])
             }
             const QString form = FluencyKey::verb(QStringLiteral("present"), QStringLiteral("1psing"));
             const QString otherForm = FluencyKey::verb(QStringLiteral("present"), QStringLiteral("3psing"));
-            if (fluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
+            if (fluency.wordRating(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                    QStringLiteral("sehen")) != QLatin1String("N/A") ||
-                fluency.formRating(QStringLiteral("German"), QStringLiteral("verb"),
+                fluency.formRating(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                    QStringLiteral("sehen"), form) != QLatin1String("N/A")) {
                 qCritical() << "Untested fluency did not show N/A.";
                 return 1;
             }
-            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+            fluency.record(QStringLiteral("de-DE"), QStringLiteral("verb"),
                            QStringLiteral("sehen"), form, false);
             for (int i = 0; i < 10; ++i)
-                fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                fluency.record(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                QStringLiteral("sehen"), form, true);
-            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+            fluency.record(QStringLiteral("de-DE"), QStringLiteral("verb"),
                            QStringLiteral("sehen"), otherForm, false);
         }
         {
             FluencyStore fluency(fluencyTestFile);
-            if (fluency.formRating(QStringLiteral("German"), QStringLiteral("verb"),
+            if (fluency.formRating(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                    QStringLiteral("sehen"), FluencyKey::verb(
                                        QStringLiteral("present"), QStringLiteral("1psing")))
                     != QLatin1String("100% (5/5)") ||
-                fluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
+                fluency.wordRating(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                    QStringLiteral("sehen")) != QLatin1String("80% (4/5)") ||
-                fluency.wordRating(QStringLiteral("Spanish"), QStringLiteral("verb"),
+                fluency.wordRating(QStringLiteral("es-MX"), QStringLiteral("verb"),
                                    QStringLiteral("sehen")) != QLatin1String("N/A")) {
                 qCritical() << "Fluency rolling window or persistence failed.";
                 return 1;
@@ -876,23 +906,23 @@ int main(int argc, char *argv[])
             const QString form = FluencyKey::verb(QStringLiteral("present"),
                                                   QStringLiteral("1psing"));
             for (int i = 0; i < 4; ++i)
-                fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+                fluency.record(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                QStringLiteral("kaufen"), form, true);
-            if (fluency.formScore(QStringLiteral("German"), QStringLiteral("verb"),
+            if (fluency.formScore(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                   QStringLiteral("kaufen"), form).strong()) {
                 qCritical() << "A form became strong before five scored cards.";
                 return 1;
             }
-            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+            fluency.record(QStringLiteral("de-DE"), QStringLiteral("verb"),
                            QStringLiteral("kaufen"), form, false);
-            if (!fluency.formScore(QStringLiteral("German"), QStringLiteral("verb"),
+            if (!fluency.formScore(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                    QStringLiteral("kaufen"), form).strong()) {
                 qCritical() << "Four correct answers in five did not mark a form strong.";
                 return 1;
             }
-            fluency.record(QStringLiteral("German"), QStringLiteral("verb"),
+            fluency.record(QStringLiteral("de-DE"), QStringLiteral("verb"),
                            QStringLiteral("kaufen"), form, false);
-            if (fluency.formScore(QStringLiteral("German"), QStringLiteral("verb"),
+            if (fluency.formScore(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                   QStringLiteral("kaufen"), form).strong()) {
                 qCritical() << "Strong status did not follow the rolling five-card window.";
                 return 1;
@@ -988,8 +1018,8 @@ int main(int argc, char *argv[])
             qCritical() << "German sentence manual correction failed.";
             return 1;
         }
-        for (const QString &language : {QStringLiteral("Spanish"), QStringLiteral("Russian"),
-                                        QStringLiteral("German"), QStringLiteral("Polish")}) {
+        for (const QString &language : {QStringLiteral("es-MX"), QStringLiteral("ru-RU"),
+                                        QStringLiteral("de-DE"), QStringLiteral("pl-PL")}) {
             VerbCatalog catalog;
             QString error;
             if (!loadVerbCatalog(language, catalog, error)) {
@@ -1003,8 +1033,8 @@ int main(int argc, char *argv[])
                                      .arg(catalog.verbs.size()).arg(language)
                                      .arg(catalog.tenses.size()).arg(cardsPerVerb);
         }
-        for (const QString &language : {QStringLiteral("Russian"), QStringLiteral("German"),
-                                        QStringLiteral("Polish")}) {
+        for (const QString &language : {QStringLiteral("ru-RU"), QStringLiteral("de-DE"),
+                                        QStringLiteral("pl-PL")}) {
             NounCatalog nouns;
             QString error;
             if (!loadNounCatalog(language, nouns, error)) {
@@ -1034,7 +1064,7 @@ int main(int argc, char *argv[])
         QHash<QString, QVector<GermanSentenceCard>> generatedSentences;
         QString generationError;
         VerbCatalog germanVerbs;
-        if (!loadVerbCatalog(QStringLiteral("German"), germanVerbs, generationError) ||
+        if (!loadVerbCatalog(QStringLiteral("de-DE"), germanVerbs, generationError) ||
             !generateGermanMainClauseDecks(germanVerbs, adjectives,
                                            generatedSentences, generationError)) {
             qCritical().noquote() << generationError;
@@ -1174,7 +1204,7 @@ int main(int argc, char *argv[])
                                       {germanVerbs.tenses.first()});
         reveal(verbFluency);
         FluencyStore currentFluency;
-        if (currentFluency.wordRating(QStringLiteral("German"), QStringLiteral("verb"),
+        if (currentFluency.wordRating(QStringLiteral("de-DE"), QStringLiteral("verb"),
                                       QStringLiteral("sehen")) != QLatin1String("0% (0/1)")) {
             qCritical() << "Verb reveal did not record a fluency miss.";
             return 1;
@@ -1190,7 +1220,7 @@ int main(int argc, char *argv[])
             {QStringLiteral("singular-nominative")}, NounExerciseDialog::Mode::Declension);
         if (!scoredCorrectly(nounFluency, adjectives.nouns.form(
                 noun, QStringLiteral("nominative"), QStringLiteral("singular"))) ||
-            currentFluency.formRating(QStringLiteral("German"), QStringLiteral("noun"), noun,
+            currentFluency.formRating(QStringLiteral("de-DE"), QStringLiteral("noun"), noun,
                 FluencyKey::noun(QStringLiteral("singular"), QStringLiteral("nominative")))
                 != QLatin1String("100% (1/1)")) {
             qCritical() << "Noun answer did not update form fluency.";
@@ -1249,7 +1279,7 @@ int main(int argc, char *argv[])
         if (personalPronoun.isEmpty() ||
             !scoredCorrectly(pronounFluency, pronouns.answers(
                 personalPronoun, QStringLiteral("nominative")).first()) ||
-            currentFluency.formRating(QStringLiteral("German"), QStringLiteral("pronoun"),
+            currentFluency.formRating(QStringLiteral("de-DE"), QStringLiteral("pronoun"),
                 personalPronoun, FluencyKey::pronoun(QStringLiteral("nominative"), {}, {}))
                 != QLatin1String("100% (1/1)")) {
             qCritical() << "Pronoun answer did not update form fluency.";
@@ -1277,7 +1307,7 @@ int main(int argc, char *argv[])
                                                   adjectiveTarget);
         if (!scoredCorrectly(adjectiveFluency, adjectives.form(QStringLiteral("klein"),
                 QStringLiteral("definite"), QStringLiteral("nominative"), QStringLiteral("m"))) ||
-            currentFluency.formRating(QStringLiteral("German"), QStringLiteral("adjective"),
+            currentFluency.formRating(QStringLiteral("de-DE"), QStringLiteral("adjective"),
                 QStringLiteral("klein"), FluencyKey::germanAdjective(
                     QStringLiteral("definite"), QStringLiteral("nominative"), QStringLiteral("m")))
                 != QLatin1String("100% (1/1)")) {
@@ -1354,7 +1384,7 @@ int main(int argc, char *argv[])
         PolishExerciseDialog polishFluency(polishAdjectives,
             PolishExerciseDialog::Mode::Adjectives, {QStringLiteral("dobry")}, {}, {}, polishTarget);
         reveal(polishFluency);
-        if (currentFluency.formRating(QStringLiteral("Polish"), QStringLiteral("adjective"),
+        if (currentFluency.formRating(QStringLiteral("pl-PL"), QStringLiteral("adjective"),
             QStringLiteral("dobry"), FluencyKey::polishAdjective(
                 QStringLiteral("singular"), QStringLiteral("nominative"),
                 QStringLiteral("m_personal"))) != QLatin1String("0% (0/1)")) {
@@ -1452,11 +1482,11 @@ int main(int argc, char *argv[])
         {
             QString error;
             VerbCatalog spanishVerbs;
-            if (!loadVerbCatalog(QStringLiteral("Spanish"), spanishVerbs, error)) {
+            if (!loadVerbCatalog(QStringLiteral("es-MX"), spanishVerbs, error)) {
                 qCritical().noquote() << error;
                 return 1;
             }
-            CustomWord verb{QStringLiteral("Spanish"), QStringLiteral("verb"),
+            CustomWord verb{QStringLiteral("es-MX"), QStringLiteral("verb"),
                             QStringLiteral("probar_custom"), QStringLiteral("test"), {}, {}};
             for (const QString &tense : spanishVerbs.tenses)
                 for (const QString &subject : spanishVerbs.subjectsForTense(tense)) {
@@ -1475,14 +1505,14 @@ int main(int argc, char *argv[])
                 return 1;
             }
             VerbCatalog reloadedVerbs;
-            if (!loadVerbCatalog(QStringLiteral("Spanish"), reloadedVerbs, error) ||
+            if (!loadVerbCatalog(QStringLiteral("es-MX"), reloadedVerbs, error) ||
                 !reloadedVerbs.verbs.contains(verb.lemma) ||
                 reloadedVerbs.forms.value(QStringLiteral("Verbs-present-1psing")).value(verb.lemma)
                     != QLatin1String("hablo")) {
                 qCritical().noquote() << "Custom verb did not enter the drill catalog:" << error;
                 return 1;
             }
-            CustomWord noun{QStringLiteral("German"), QStringLiteral("noun"),
+            CustomWord noun{QStringLiteral("de-DE"), QStringLiteral("noun"),
                             QStringLiteral("Probe"), QStringLiteral("test"), QStringLiteral("f"), {}};
             for (const QString &number : adjectives.nouns.numbers)
                 for (const QString &caseKey : adjectives.nouns.cases)
@@ -1493,13 +1523,13 @@ int main(int argc, char *argv[])
                 return 1;
             }
             NounCatalog reloadedNouns;
-            if (!loadNounCatalog(QStringLiteral("German"), reloadedNouns, error) ||
+            if (!loadNounCatalog(QStringLiteral("de-DE"), reloadedNouns, error) ||
                 !reloadedNouns.nouns.contains(noun.lemma) ||
                 reloadedNouns.gender.value(noun.lemma) != QLatin1String("f")) {
                 qCritical().noquote() << "Custom noun did not enter the drill catalog:" << error;
                 return 1;
             }
-            CustomWord adjective{QStringLiteral("German"), QStringLiteral("adjective"),
+            CustomWord adjective{QStringLiteral("de-DE"), QStringLiteral("adjective"),
                                  QStringLiteral("probehaft"), QStringLiteral("test-like"),
                                  QStringLiteral("probehaft"), {}};
             for (const QString &pattern : adjectivePatterns())
@@ -1520,16 +1550,16 @@ int main(int argc, char *argv[])
                 qCritical().noquote() << "Custom adjective did not enter the drill catalog:" << error;
                 return 1;
             }
-            if (!currentFluency.record(QStringLiteral("German"), QStringLiteral("adjective"),
+            if (!currentFluency.record(QStringLiteral("de-DE"), QStringLiteral("adjective"),
                                        adjective.lemma, FluencyKey::germanAdjective(
                                            QStringLiteral("none"), QStringLiteral("dative"),
                                            QStringLiteral("f")), true) ||
-                currentFluency.wordRating(QStringLiteral("German"), QStringLiteral("adjective"),
+                currentFluency.wordRating(QStringLiteral("de-DE"), QStringLiteral("adjective"),
                                           adjective.lemma) != QLatin1String("100% (1/1)")) {
                 qCritical() << "Custom vocabulary did not participate in fluency tracking.";
                 return 1;
             }
-            CustomWord pronoun{QStringLiteral("German"), QStringLiteral("pronoun"),
+            CustomWord pronoun{QStringLiteral("de-DE"), QStringLiteral("pronoun"),
                                QStringLiteral("probe_pronoun"), QStringLiteral("test pronoun"),
                                QStringLiteral("personal"), {}};
             for (const QString &caseKey : pronouns.cases)
@@ -1546,7 +1576,7 @@ int main(int argc, char *argv[])
                 qCritical().noquote() << "Custom pronoun did not enter the drill catalog:" << error;
                 return 1;
             }
-            CustomWord polishAdjective{QStringLiteral("Polish"), QStringLiteral("adjective"),
+            CustomWord polishAdjective{QStringLiteral("pl-PL"), QStringLiteral("adjective"),
                                        QStringLiteral("testowy_custom"), QStringLiteral("test"), {}, {}};
             for (auto it = polishAdjectives.forms.cbegin(); it != polishAdjectives.forms.cend(); ++it)
                 polishAdjective.forms.insert(it.key(), it.value().value(QStringLiteral("dobry")));
@@ -1570,7 +1600,7 @@ int main(int argc, char *argv[])
             if (!legacyData.isValid()) return 1;
             QString error;
             VerbCatalog source;
-            if (!loadVerbCatalog(QStringLiteral("Spanish"), source, error)) {
+            if (!loadVerbCatalog(QStringLiteral("es-MX"), source, error)) {
                 qCritical().noquote() << error;
                 return 1;
             }
@@ -1582,7 +1612,7 @@ int main(int argc, char *argv[])
             {
                 FluencyStore oldAttempts;
                 if (!oldAttempts.error().isEmpty() ||
-                    !oldAttempts.record(QStringLiteral("Spanish"), QStringLiteral("verb"),
+                    !oldAttempts.record(QStringLiteral("es-MX"), QStringLiteral("verb"),
                                         legacyWord, presentKey, true)) {
                     qCritical() << "Could not prepare the legacy attempt fixture.";
                     return 1;
@@ -1600,6 +1630,8 @@ int main(int argc, char *argv[])
                 db.setDatabaseName(oldPath);
                 if (!db.open()) return 1;
                 QSqlQuery query(db);
+                if (!query.exec(QStringLiteral("UPDATE attempts SET language = 'Spanish'")))
+                    return 1;
                 if (!query.exec(QStringLiteral(
                         "CREATE TABLE custom_words (language TEXT, part TEXT, lemma TEXT, "
                         "english TEXT, detail TEXT, forms_json TEXT, created_at_utc TEXT)")))
@@ -1619,21 +1651,21 @@ int main(int argc, char *argv[])
             QSqlDatabase::removeDatabase(connection);
             VerbCatalog migrated, reloaded;
             FluencyStore preserved;
-            if (!loadVerbCatalog(QStringLiteral("Spanish"), migrated, error) ||
-                !loadVerbCatalog(QStringLiteral("Spanish"), reloaded, error) ||
+            if (!loadVerbCatalog(QStringLiteral("es-MX"), migrated, error) ||
+                !loadVerbCatalog(QStringLiteral("es-MX"), reloaded, error) ||
                 migrated.verbs.count(legacyWord) != 1 ||
                 reloaded.verbs.count(legacyWord) != 1 ||
                 migrated.forms.value(QStringLiteral("Verbs-present-1psing")).value(legacyWord)
                     != source.forms.value(QStringLiteral("Verbs-present-1psing")).value(QStringLiteral("hablar")) ||
-                preserved.formScore(QStringLiteral("Spanish"), QStringLiteral("verb"),
+                preserved.formScore(QStringLiteral("es-MX"), QStringLiteral("verb"),
                                     legacyWord, presentKey).attempts != 1) {
                 qCritical().noquote() << "Legacy custom vocabulary migration failed:" << error;
                 return 1;
             }
             const QString allCsv = legacyData.filePath(QStringLiteral("all.csv"));
             const QString userCsv = legacyData.filePath(QStringLiteral("user.csv"));
-            if (!VocabularyStore::exportLanguageCsv(QStringLiteral("Spanish"), true, allCsv, error) ||
-                !VocabularyStore::exportLanguageCsv(QStringLiteral("Spanish"), false, userCsv, error)) {
+            if (!VocabularyStore::exportLanguageCsv(QStringLiteral("es-MX"), true, allCsv, error) ||
+                !VocabularyStore::exportLanguageCsv(QStringLiteral("es-MX"), false, userCsv, error)) {
                 qCritical().noquote() << "Vocabulary export failed:" << error;
                 return 1;
             }
@@ -1651,17 +1683,17 @@ int main(int argc, char *argv[])
             FluencyStore::setDatabasePathForTesting(
                 importedData.filePath(QStringLiteral("attempts.sqlite")));
             int added = 0, skipped = 0;
-            if (!VocabularyStore::importLanguageCsv(QStringLiteral("Spanish"), allCsv,
+            if (!VocabularyStore::importLanguageCsv(QStringLiteral("es-MX"), allCsv,
                                                      added, skipped, error) ||
                 added != 1 || skipped != 31 ||
-                !VocabularyStore::importLanguageCsv(QStringLiteral("Spanish"), userCsv,
+                !VocabularyStore::importLanguageCsv(QStringLiteral("es-MX"), userCsv,
                                                      added, skipped, error) ||
                 added != 0 || skipped != 1) {
                 qCritical().noquote() << "Vocabulary import or duplicate handling failed:" << error;
                 return 1;
             }
             VerbCatalog imported;
-            if (!loadVerbCatalog(QStringLiteral("Spanish"), imported, error) ||
+            if (!loadVerbCatalog(QStringLiteral("es-MX"), imported, error) ||
                 imported.verbs.count(legacyWord) != 1) {
                 qCritical().noquote() << "Imported word is absent from drill catalog:" << error;
                 return 1;
@@ -1675,15 +1707,15 @@ int main(int argc, char *argv[])
             if (!badFile.open(QIODevice::WriteOnly) ||
                 badFile.write(corruptRows) != corruptRows.size()) return 1;
             badFile.close();
-            if (VocabularyStore::importLanguageCsv(QStringLiteral("Spanish"), badCsv,
+            if (VocabularyStore::importLanguageCsv(QStringLiteral("es-MX"), badCsv,
                                                    added, skipped, error)) {
                 qCritical() << "Import accepted an incomplete form paradigm.";
                 return 1;
             }
             for (const auto &sample : {
-                     qMakePair(QStringLiteral("Russian"), 57),
-                     qMakePair(QStringLiteral("German"), 195),
-                     qMakePair(QStringLiteral("Polish"), 66)}) {
+                     qMakePair(QStringLiteral("ru-RU"), 57),
+                     qMakePair(QStringLiteral("de-DE"), 195),
+                     qMakePair(QStringLiteral("pl-PL"), 66)}) {
                 const QString csv = importedData.filePath(sample.first + QStringLiteral(".csv"));
                 if (!VocabularyStore::exportLanguageCsv(sample.first, true, csv, error) ||
                     !VocabularyStore::importLanguageCsv(sample.first, csv, added, skipped, error) ||
