@@ -1,7 +1,5 @@
 # LangTrainer
 
-_Disclaimer: I'm reviving this project with Codex, a lot of code and UI work are AI generated_
-
 ## Overview
 This program is a C++/QT app that can be used to drill verb conjugations, noun declensions, prepositions... basically anything that you may want to outright practice in a tight loop in order to improve at your target language. For example, if you're learning Spanish, you may want to test how well you know your verb conjugations for the most common verbs across various tenses. LangTrainer allows you to do this with a custom selection of verbs, which over time you'll eventually master. This isn't intended to be a 'one resource to rule them all' type thing, it's not a 'course', it's simply a tool that can be used to automate self-testing of various repetitive aspects of a language.
 
