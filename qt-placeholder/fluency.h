@@ -4,7 +4,6 @@
 #include <QString>
 #include <QStringList>
 
-struct VerbCatalog;
 struct NounCatalog;
 struct PronounCatalog;
 struct AdjectiveCatalog;
@@ -66,8 +65,6 @@ private:
     QString error_;
 };
 
-FluencySummary summarizeVerb(const FluencyStore &store, const VerbCatalog &catalog,
-                             const QString &verb);
 FluencySummary summarizeNoun(const FluencyStore &store, const NounCatalog &catalog,
                              const QString &noun);
 FluencySummary summarizePronoun(const FluencyStore &store, const PronounCatalog &catalog,

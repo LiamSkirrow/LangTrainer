@@ -273,17 +273,16 @@ or dictionary key, malformed row, incomplete paradigm, or wrong-language file
 stops the import without adding any of its new words. The import never edits
 the shipped pack database and does not transfer attempt history.
 
-The top-level `language.yaml` and `spec.yaml` remain only as reviewed source
-material for this migration. To rebuild and verify the shipped databases with
-Python 3 and PyYAML:
+The pack SQLite databases are the shipped vocabulary source of truth. The
+historical top-level vocabulary and spec YAML files, along with their
+conversion scripts, have been removed. To audit the pack databases against
+their form definitions with Python 3 and PyYAML:
 
 ```sh
-python3 tools/build_seed_vocabulary.py --write
-python3 tools/build_seed_vocabulary.py --check
+python3 tools/check_seed_vocabulary.py
 ```
 
-The Qt application does not need Python or PyYAML at runtime. The old
-`tools/generate_german_data.py` and `tools/generate_polish_data.py` scripts
-still edit the historical YAML; regenerate the SQLite seeds afterward if those
-scripts are used. `LangTrainer --check-data` checks the loaded catalogs and
-exercise decks.
+The Qt application does not need Python or PyYAML at runtime. Update shipped
+words through SQLite tooling; use the app's CSV export for review and sharing.
+The in-app CSV import and Add word wizard write to the separate user database.
+`LangTrainer --check-data` checks the loaded catalogs and exercise decks.

@@ -2,8 +2,6 @@
 #include "noundata.h"
 #include "nounformsdialog.h"
 #include "nounexercisedialog.h"
-#include "verbexercisedialog.h"
-#include "verbformsdialog.h"
 #include "selectiondialog.h"
 #include "pronoundata.h"
 #include "pronounformsdialog.h"
@@ -1218,8 +1216,22 @@ int main(int argc, char *argv[])
             qCritical().noquote() << generationError;
             return 1;
         }
-        const auto rollingSummary = summarizeVerb(FluencyStore(fluencyTestFile),
-                                                  germanVerbs, QStringLiteral("sehen"));
+        ParadigmSpec germanVerbSpec;
+        if (!loadParadigmSpec(QStringLiteral("de-DE"), QStringLiteral("verb_conjugation"),
+                              germanVerbSpec, generationError)) {
+            qCritical().noquote() << generationError;
+            return 1;
+        }
+        const auto verbWord = std::find_if(germanVerbSpec.words.cbegin(),
+            germanVerbSpec.words.cend(), [](const VocabEntry &word) {
+                return word.key == QLatin1String("sehen");
+            });
+        if (verbWord == germanVerbSpec.words.cend()) {
+            qCritical() << "German test verb is missing from its paradigm.";
+            return 1;
+        }
+        const auto rollingSummary = summarizeParadigmWord(germanVerbSpec, *verbWord,
+                                                          FluencyStore(fluencyTestFile));
         if (rollingSummary.total != 32 || rollingSummary.tried != 2 ||
             rollingSummary.strong != 1) {
             qCritical() << "Strong-form summary did not use all conjugation targets.";
@@ -1348,13 +1360,6 @@ int main(int argc, char *argv[])
                     return;
                 }
         };
-        ParadigmSpec germanVerbSpec;
-        QString paradigmError;
-        if (!loadParadigmSpec(QStringLiteral("de-DE"), QStringLiteral("verb_conjugation"),
-                              germanVerbSpec, paradigmError)) {
-            qCritical().noquote() << paradigmError;
-            return 1;
-        }
         ParadigmExerciseDialog verbFluency(germanVerbSpec, buildParadigmDeck(
             germanVerbSpec, {QStringLiteral("sehen")},
             {QStringLiteral("present")}));
@@ -1365,10 +1370,6 @@ int main(int argc, char *argv[])
             qCritical() << "Verb reveal did not record a fluency miss.";
             return 1;
         }
-        const auto verbWord = std::find_if(germanVerbSpec.words.cbegin(),
-            germanVerbSpec.words.cend(), [](const VocabEntry &word) {
-                return word.key == QLatin1String("sehen");
-            });
         const auto verbSummary = summarizeParadigmWord(germanVerbSpec, *verbWord,
                                                        currentFluency);
         if (verbSummary.total != 32 || verbSummary.tried != 1 || verbSummary.strong != 0) {

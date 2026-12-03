@@ -1,5 +1,4 @@
 #include "fluency.h"
-#include "verbdata.h"
 #include "noundata.h"
 #include "pronoundata.h"
 #include "adjectivedata.h"
@@ -273,18 +272,6 @@ QString polishAdjective(const QString &number, const QString &caseKey,
     return formParts({number, caseKey, type});
 }
 } // namespace FluencyKey
-
-FluencySummary summarizeVerb(const FluencyStore &store, const VerbCatalog &catalog,
-                             const QString &verb)
-{
-    QSet<QString> keys;
-    for (const QString &tense : catalog.tenses)
-        for (const QString &subject : catalog.subjectsForTense(tense))
-            if (!catalog.forms.value(QStringLiteral("Verbs-%1-%2").arg(tense, subject))
-                     .value(verb).isEmpty())
-                keys.insert(FluencyKey::verb(tense, subject));
-    return summarizeForms(store, catalog.language, QStringLiteral("verb"), verb, keys);
-}
 
 FluencySummary summarizeNoun(const FluencyStore &store, const NounCatalog &catalog,
                              const QString &noun)

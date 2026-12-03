@@ -1,6 +1,5 @@
 #include "verbdata.h"
 #include "vocabstore.h"
-#include "packdata.h"
 
 #include <QJsonArray>
 
@@ -63,14 +62,4 @@ bool loadVerbCatalog(const QString &language, VerbCatalog &catalog, QString &err
     catalog = loaded;
     error.clear();
     return true;
-}
-
-QString tenseName(const QString &language, const QString &tense)
-{
-    return packFeatureLabel(language, QStringLiteral("tense"), tense);
-}
-
-QString subjectName(const QString &language, const QString &subject)
-{
-    return packFeatureLabel(language, QStringLiteral("subject"), subject);
 }

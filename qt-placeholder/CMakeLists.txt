@@ -76,10 +76,6 @@ add_executable(LangTrainer
     german_sentences.json
     selectiondialog.cpp
     selectiondialog.h
-    verbformsdialog.cpp
-    verbformsdialog.h
-    verbexercisedialog.cpp
-    verbexercisedialog.h
     resources.qrc
 )
 target_link_libraries(LangTrainer PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Sql)
