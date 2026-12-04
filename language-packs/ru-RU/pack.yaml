@@ -133,6 +133,11 @@ modes:
       fields:
         preposition: Preposition
         noun: Noun
+    phrase:
+      numbers: [singular]
+      noun_form_layout: intact
+      preposition_variants_lookup: preposition_variants
+      variant_trigger_lookup: preposition_variant_trigger
   - id: sentence_practice
     title: Sentence practice
     description: Use words and grammar together in context.

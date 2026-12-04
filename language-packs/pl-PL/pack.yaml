@@ -180,6 +180,13 @@ modes:
         case: Case
         number: Number
         noun_class: Noun type
+        context: Noun phrase
+    context:
+      type: noun_phrase
+      noun_class_axis: noun_class
+      noun_class_feature: noun_class
+      noun_class_map: adjective_noun_class
+      noun_form_layout: bare_noun
   - id: preposition_phrases
     title: Preposition phrases
     description: Type the preposition and declined adjective–noun phrase.
@@ -195,3 +202,22 @@ modes:
         adjective: Adjective
         noun: Noun
         number: Number
+    phrase:
+      numbers: [singular, plural]
+      noun_form_layout: intact
+      adjective_class_feature: noun_class
+      adjective_class_map: adjective_noun_class
+      skip:
+        - preposition: między
+          number: singular
+      allowed_nouns:
+        u: [człowiek, kobieta, mama, dziecko, pies, kot]
+      surface_variants:
+        z:
+          long: ze
+          prefixes: [st, zd]
+          accept_both: true
+        w:
+          long: we
+          prefixes: []
+          accept_both: true

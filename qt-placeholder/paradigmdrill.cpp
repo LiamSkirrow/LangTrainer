@@ -30,12 +30,25 @@ QString standardAnswer(const ParadigmCard &card)
     return card.answers.isEmpty() ? QString() : card.answers.first();
 }
 
+bool appliesToWord(const ParadigmSpec &spec, const VocabEntry &word,
+                   const ParadigmSlot &slot)
+{
+    const QJsonObject entry = spec.pack.definition.value(QStringLiteral("word_entry"))
+                                  .toObject().value(spec.part).toObject();
+    const QJsonObject selector = entry.value(QStringLiteral("form_sets_by")).toObject();
+    if (selector.isEmpty()) return true;
+    const QString feature = selector.value(QStringLiteral("feature")).toString();
+    return selector.value(QStringLiteral("values")).toObject()
+               .value(word.features.value(feature).toString()).toString() == slot.formSetId;
+}
+
 FluencySummary wordSummary(const ParadigmSpec &spec, const VocabEntry &word,
                            const FluencyStore &fluency)
 {
     FluencySummary result;
-    result.total = spec.formSlots.size();
     for (const ParadigmSlot &slot : spec.formSlots) {
+        if (!appliesToWord(spec, word, slot)) continue;
+        ++result.total;
         if (word.forms.value(slot.id).isEmpty()) continue;
         const FluencyScore score = fluency.formScore(spec.pack.id, spec.part,
                                                     word.key, slot.fluencyKey);
@@ -49,12 +62,97 @@ QString fieldTitle(const ParadigmSpec &spec, const QString &id)
 {
     return spec.prompt.value(QStringLiteral("fields")).toObject().value(id).toString(id);
 }
+
+QString lookup(const QJsonObject &root, const QStringList &path)
+{
+    QJsonValue value(root);
+    for (const QString &key : path) value = value.toObject().value(key);
+    return value.toString();
+}
+
+void attachNounContext(const ParadigmSpec &spec, QVector<ParadigmCard> &cards)
+{
+    const QJsonObject context = spec.modeData.value(QStringLiteral("context")).toObject();
+    if (context.value(QStringLiteral("type")).toString() != QLatin1String("noun_phrase")) return;
+    QVector<VocabEntry> nouns;
+    QString error;
+    if (!VocabularyStore::load(spec.pack.id, QStringLiteral("noun"), nouns, error) || nouns.isEmpty())
+        return;
+    const QJsonObject morphology = spec.pack.definition.value(QStringLiteral("morphology")).toObject();
+    const QString classFeature = context.value(QStringLiteral("noun_class_feature")).toString();
+    const QString classAxis = context.value(QStringLiteral("noun_class_axis")).toString();
+    const QString referentAxis = context.value(QStringLiteral("referent_axis")).toString();
+    const QString patternAxis = context.value(QStringLiteral("article_pattern_axis")).toString();
+    for (ParadigmCard &card : cards) {
+        const QString number = !referentAxis.isEmpty()
+            ? (card.features.value(referentAxis) == context.value(QStringLiteral("plural_class")).toString()
+                ? QStringLiteral("plural") : QStringLiteral("singular"))
+            : card.features.value(QStringLiteral("number"));
+        const QString caseKey = card.features.value(QStringLiteral("case"));
+        QVector<const VocabEntry *> choices;
+        for (const VocabEntry &noun : nouns) {
+            QString nounClass = noun.features.value(classFeature).toString();
+            if (!classAxis.isEmpty()) {
+                const QString map = context.value(QStringLiteral("noun_class_map")).toString();
+                if (!map.isEmpty()) nounClass = lookup(morphology, {map, number, nounClass});
+                if (nounClass != card.features.value(classAxis)) continue;
+            } else if (number == QLatin1String("singular") &&
+                       nounClass != card.features.value(referentAxis)) continue;
+            if (!noun.forms.value(QStringLiteral("noun.%1.%2").arg(number, caseKey)).isEmpty())
+                choices.append(&noun);
+        }
+        if (choices.isEmpty()) continue;
+        const VocabEntry *noun = choices.at(QRandomGenerator::global()->bounded(choices.size()));
+        const QString nounForm = noun->forms.value(
+            QStringLiteral("noun.%1.%2").arg(number, caseKey)).first();
+        const QString layout = context.value(QStringLiteral("noun_form_layout")).toString();
+        if (layout == QLatin1String("bare_noun")) {
+            card.promptValues.insert(QStringLiteral("context"), QStringLiteral("___ %1").arg(nounForm));
+        } else if (layout == QLatin1String("article_and_noun")) {
+            const QString referent = card.features.value(referentAxis);
+            const QString pattern = card.features.value(patternAxis);
+            const QString article = packArticle(morphology,
+                context.value(QStringLiteral("article_rules")).toObject().value(pattern).toObject(),
+                caseKey, referent);
+            const QString bare = nounForm.section(QLatin1Char(' '), 1);
+            card.promptValues.insert(QStringLiteral("context"), article.isEmpty()
+                ? QStringLiteral("___ %1").arg(bare)
+                : QStringLiteral("%1 ___ %2").arg(article, bare));
+        }
+    }
+}
 }
 
 FluencySummary summarizeParadigmWord(const ParadigmSpec &spec, const VocabEntry &word,
                                      const FluencyStore &fluency)
 {
     return wordSummary(spec, word, fluency);
+}
+
+QString packWordDisplay(const LanguagePack &pack, const VocabEntry &word)
+{
+    const QString slot = pack.definition.value(QStringLiteral("word_entry")).toObject()
+        .value(word.part).toObject().value(QStringLiteral("display_form")).toString();
+    return word.forms.value(slot).value(0, word.lemma);
+}
+
+QString packArticle(const QJsonObject &morphology, const QJsonObject &rule,
+                    const QString &caseKey, const QString &referent)
+{
+    const QString operation = rule.value(QStringLiteral("operation")).toString();
+    if (operation == QLatin1String("lookup"))
+        return lookup(morphology,
+            {rule.value(QStringLiteral("table")).toString(), caseKey, referent});
+    if (operation == QLatin1String("stem_suffix")) {
+        const QJsonArray stems = morphology.value(rule.value(QStringLiteral("stems")).toString())
+            .toObject().value(referent).toArray();
+        if (stems.isEmpty()) return {};
+        const int choice = rule.value(QStringLiteral("stem_selection")).toString() == QLatin1String("random")
+            ? QRandomGenerator::global()->bounded(stems.size()) : 0;
+        return stems.at(choice).toString() + lookup(morphology,
+            {rule.value(QStringLiteral("endings")).toString(), caseKey, referent});
+    }
+    return {};
 }
 
 bool loadParadigmSpec(const QString &languageId, const QString &modeId,
@@ -87,36 +185,52 @@ bool loadParadigmSpec(const QString &languageId, const QString &modeId,
     }
     loaded.part = vocabulary.first().toString();
     loaded.formSetId = formSets.first().toString();
-    const QJsonObject formSet = loaded.pack.definition.value(QStringLiteral("form_sets"))
-                                    .toObject().value(loaded.formSetId).toObject();
-    if (formSet.value(QStringLiteral("part_of_speech")).toString() != loaded.part) {
-        error = QStringLiteral("Paradigm mode %1 has mismatched word and form types.").arg(modeId);
+    const QJsonObject allSets = loaded.pack.definition.value(QStringLiteral("form_sets")).toObject();
+    for (const QJsonValue &setValue : formSets) {
+        const QString setId = setValue.toString();
+        const QJsonObject formSet = allSets.value(setId).toObject();
+        if (formSet.value(QStringLiteral("part_of_speech")).toString() != loaded.part) continue;
+        loaded.formSetIds.append(setId);
+        QStringList axes, ratingAxes;
+        for (const QJsonValue &dimension : formSet.value(QStringLiteral("dimensions")).toArray()) {
+            const QString axis = dimension.toString();
+            axes.append(axis);
+            if (!loaded.dimensions.contains(axis)) loaded.dimensions.append(axis);
+        }
+        const QJsonArray rating = formSet.value(QStringLiteral("fluency_dimensions")).toArray();
+        if (rating.isEmpty()) ratingAxes = axes;
+        else for (const QJsonValue &axis : rating) ratingAxes.append(axis.toString());
+        for (const QJsonValue &groupValue : formSet.value(QStringLiteral("groups")).toArray()) {
+            const QJsonObject group = groupValue.toObject();
+            QVector<ParadigmSlot> combinations(1);
+            combinations[0].id = setId;
+            combinations[0].formSetId = setId;
+            for (const QString &axis : axes) {
+                QVector<ParadigmSlot> next;
+                for (const ParadigmSlot &prefix : combinations)
+                    for (const QJsonValue &value : group.value(axis).toArray()) {
+                        ParadigmSlot slot = prefix;
+                        const QString choice = value.toString();
+                        slot.id += QLatin1Char('.') + choice;
+                        slot.features.insert(axis, choice);
+                        slot.values.append(choice);
+                        next.append(slot);
+                    }
+                combinations = next;
+            }
+            for (ParadigmSlot &slot : combinations) {
+                QStringList ratingValues;
+                for (const QString &axis : ratingAxes) ratingValues.append(slot.features.value(axis));
+                slot.fluencyKey = FluencyKey::dimensions(ratingValues);
+                loaded.formSlots.append(slot);
+            }
+        }
+    }
+    if (loaded.formSetIds.isEmpty()) {
+        error = QStringLiteral("Paradigm mode %1 has no forms for its primary word type.").arg(modeId);
         return false;
     }
-    for (const QJsonValue &dimension : formSet.value(QStringLiteral("dimensions")).toArray())
-        loaded.dimensions.append(dimension.toString());
-    for (const QJsonValue &groupValue : formSet.value(QStringLiteral("groups")).toArray()) {
-        const QJsonObject group = groupValue.toObject();
-        QVector<ParadigmSlot> combinations(1);
-        combinations[0].id = loaded.formSetId;
-        for (const QString &axis : loaded.dimensions) {
-            QVector<ParadigmSlot> next;
-            for (const ParadigmSlot &prefix : combinations)
-                for (const QJsonValue &value : group.value(axis).toArray()) {
-                    ParadigmSlot slot = prefix;
-                    const QString choice = value.toString();
-                    slot.id += QLatin1Char('.') + choice;
-                    slot.features.insert(axis, choice);
-                    slot.values.append(choice);
-                    next.append(slot);
-                }
-            combinations = next;
-        }
-        for (ParadigmSlot &slot : combinations) {
-            slot.fluencyKey = FluencyKey::dimensions(slot.values);
-            loaded.formSlots.append(slot);
-        }
-    }
+    loaded.modeData = modeData;
     loaded.prompt = modeData.value(QStringLiteral("prompt")).toObject();
     loaded.answerPolicy = loaded.pack.definition.value(QStringLiteral("answer")).toObject();
     const QJsonObject answerOverride = modeData.value(QStringLiteral("answer")).toObject();
@@ -129,7 +243,7 @@ bool loadParadigmSpec(const QString &languageId, const QString &modeId,
     }
     for (const VocabEntry &word : loaded.words)
         for (const ParadigmSlot &slot : loaded.formSlots)
-            if (word.forms.value(slot.id).isEmpty()) {
+            if (appliesToWord(loaded, word, slot) && word.forms.value(slot.id).isEmpty()) {
                 error = QStringLiteral("%1 is missing %2.").arg(word.key, slot.id);
                 return false;
             }
@@ -141,20 +255,31 @@ QVector<ParadigmCard> buildParadigmDeck(const ParadigmSpec &spec,
                                       const QStringList &selectedWords,
                                       const QStringList &selectedPrimaryValues)
 {
+    return buildParadigmDeck(spec, selectedWords,
+        {{spec.dimensions.value(0), selectedPrimaryValues}});
+}
+
+QVector<ParadigmCard> buildParadigmDeck(const ParadigmSpec &spec,
+                                      const QStringList &selectedWords,
+                                      const QHash<QString, QStringList> &targets)
+{
     const QSet<QString> words(selectedWords.cbegin(), selectedWords.cend());
-    const QSet<QString> values(selectedPrimaryValues.cbegin(), selectedPrimaryValues.cend());
-    const QString primary = spec.dimensions.value(0);
     QVector<ParadigmCard> cards;
     for (const ParadigmSlot &slot : spec.formSlots) {
-        if (!values.isEmpty() && !values.contains(slot.features.value(primary))) continue;
+        bool selected = true;
+        for (auto it = targets.begin(); it != targets.end(); ++it)
+            if (!it.value().isEmpty() && !it.value().contains(slot.features.value(it.key())))
+                selected = false;
+        if (!selected) continue;
         for (const VocabEntry &word : spec.words) {
-            if (!words.contains(word.key)) continue;
-            cards.append({word.key, word.lemma, word.english, slot.id,
+            if (!words.contains(word.key) || !appliesToWord(spec, word, slot)) continue;
+            cards.append({word.key, packWordDisplay(spec.pack, word), word.english, slot.id,
                           slot.fluencyKey, word.forms.value(slot.id), slot.features});
         }
     }
     for (int i = cards.size() - 1; i > 0; --i)
         cards.swapItemsAt(i, QRandomGenerator::global()->bounded(i + 1));
+    attachNounContext(spec, cards);
     return cards;
 }
 
@@ -165,11 +290,12 @@ void showParadigmForms(const ParadigmSpec &spec, const QString &wordKey, QWidget
         if (candidate.key == wordKey) { word = &candidate; break; }
     if (!word) return;
     QDialog dialog(parent);
-    dialog.setWindowTitle(QStringLiteral("%1 — forms").arg(word->lemma));
+    dialog.setWindowTitle(QStringLiteral("%1 — forms").arg(packWordDisplay(spec.pack, *word)));
     dialog.resize(720, 620);
     dialog.setMinimumSize(480, 380);
     auto *layout = new QVBoxLayout(&dialog);
-    auto *heading = new QLabel(QStringLiteral("%1 — %2").arg(word->lemma, word->english));
+    auto *heading = new QLabel(QStringLiteral("%1 — %2")
+        .arg(packWordDisplay(spec.pack, *word), word->english));
     QFont headingFont = heading->font();
     headingFont.setBold(true);
     heading->setFont(headingFont);
@@ -188,6 +314,7 @@ void showParadigmForms(const ParadigmSpec &spec, const QString &wordKey, QWidget
     QHash<QString, QTreeWidgetItem *> groups;
     const QString primary = spec.dimensions.value(0);
     for (const ParadigmSlot &slot : spec.formSlots) {
+        if (!appliesToWord(spec, *word, slot)) continue;
         const QString primaryValue = slot.features.value(primary);
         auto *group = groups.value(primaryValue, nullptr);
         if (!group) {
@@ -201,7 +328,8 @@ void showParadigmForms(const ParadigmSpec &spec, const QString &wordKey, QWidget
         auto *item = new QTreeWidgetItem(group);
         QStringList details;
         for (const QString &axis : spec.dimensions.mid(1))
-            details.append(featureLabel(spec, axis, slot.features.value(axis)));
+            if (slot.features.contains(axis))
+                details.append(featureLabel(spec, axis, slot.features.value(axis)));
         item->setText(0, details.join(QStringLiteral(" · ")));
         item->setText(1, word->forms.value(slot.id).join(QStringLiteral(" / ")));
         item->setText(2, fluency.formRating(spec.pack.id, spec.part,
@@ -220,8 +348,10 @@ ParadigmExerciseDialog::ParadigmExerciseDialog(const ParadigmSpec &spec,
     : QDialog(parent), spec_(spec), cards_(std::move(cards))
 {
     setWindowTitle(QStringLiteral("%1 — %2").arg(spec.pack.displayName, spec.mode.title));
-    resize(540, 350);
-    setMinimumWidth(420);
+    const bool longPrompt = spec.mode.engine == QLatin1String("governed_phrase") ||
+                            spec.part == QLatin1String("adjective");
+    resize(longPrompt ? 700 : 580, longPrompt ? 500 : 390);
+    setMinimumWidth(longPrompt ? 540 : 440);
     auto *layout = new QVBoxLayout(this);
     auto *progressRow = new QHBoxLayout;
     questionNumber_ = new QLabel;
@@ -232,8 +362,12 @@ ParadigmExerciseDialog::ParadigmExerciseDialog(const ParadigmSpec &spec,
     layout->addLayout(progressRow);
     auto *promptGroup = new QGroupBox(spec.prompt.value(QStringLiteral("title")).toString());
     auto *fields = new QFormLayout(promptGroup);
-    QStringList fieldOrder{QStringLiteral("lemma")};
+    fields->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+    QStringList fieldOrder{QStringLiteral("lemma"), spec.part};
     fieldOrder.append(spec.dimensions);
+    const QJsonObject promptFields = spec.prompt.value(QStringLiteral("fields")).toObject();
+    for (auto it = promptFields.begin(); it != promptFields.end(); ++it)
+        if (!fieldOrder.contains(it.key())) fieldOrder.append(it.key());
     for (const QString &field : fieldOrder) {
         if (!spec.prompt.value(QStringLiteral("fields")).toObject().contains(field)) continue;
         auto *label = new QLabel;
@@ -344,12 +478,19 @@ void ParadigmExerciseDialog::showQuestion()
     const ParadigmCard &card = cards_.at(index_);
     questionNumber_->setText(QStringLiteral("Card %1 of %2").arg(index_ + 1).arg(cards_.size()));
     queueLabel_->setText(QStringLiteral("Waiting in queue: %1").arg(cards_.size() - index_ - 1));
-    if (fieldLabels_.contains(QStringLiteral("lemma")))
-        fieldLabels_.value(QStringLiteral("lemma"))->setText(
-            QStringLiteral("%1 — %2").arg(card.lemma, card.english));
-    for (const QString &axis : spec_.dimensions)
-        if (fieldLabels_.contains(axis))
-            fieldLabels_.value(axis)->setText(featureLabel(spec_, axis, card.features.value(axis)));
+    for (auto it = fieldLabels_.begin(); it != fieldLabels_.end(); ++it) {
+        const QString field = it.key();
+        QString value = card.promptValues.value(field);
+        if (value.isEmpty() && (field == QLatin1String("lemma") || field == spec_.part))
+            value = QStringLiteral("%1 — %2").arg(card.lemma, card.english);
+        if (value.isEmpty() && card.features.contains(field))
+            value = featureLabel(spec_, field, card.features.value(field));
+        it.value()->setText(value);
+        const bool visible = !value.isEmpty();
+        it.value()->setVisible(visible);
+        if (auto *form = qobject_cast<QFormLayout *>(it.value()->parentWidget()->layout()))
+            if (auto *caption = form->labelForField(it.value())) caption->setVisible(visible);
+    }
     answerEdit_->clear();
     answerEdit_->setEnabled(true);
     keyboard_->setEnabled(true);
@@ -375,11 +516,16 @@ void ParadigmExerciseDialog::checkAnswer()
     ++attempted_;
     if (correct) ++correct_;
     else incorrect_.append({card, answerEdit_->text().trimmed()});
-    FluencyStore().record(spec_.pack.id, spec_.part, card.key, card.fluencyKey,
-                         correct, spec_.mode.id);
-    feedbackLabel_->setText(correct
+    if (spec_.mode.engine == QLatin1String("paradigm"))
+        FluencyStore().record(spec_.pack.id, spec_.part, card.key, card.fluencyKey,
+                             correct, spec_.mode.id);
+    QString feedback = correct
         ? QStringLiteral("Correct! Standard spelling: %1").arg(standardAnswer(card))
-        : QStringLiteral("Correct answer: %1").arg(card.answers.join(QStringLiteral(" / "))));
+        : QStringLiteral("Correct answer: %1").arg(card.answers.join(QStringLiteral(" / ")));
+    if (spec_.mode.engine == QLatin1String("governed_phrase"))
+        feedback += QStringLiteral(" (%1 case)").arg(
+            featureLabel(spec_, QStringLiteral("case"), card.features.value(QStringLiteral("case"))));
+    feedbackLabel_->setText(feedback);
     answerEdit_->setEnabled(false);
     keyboard_->setEnabled(false);
     checkButton_->setEnabled(false);
@@ -395,10 +541,14 @@ void ParadigmExerciseDialog::revealAnswer()
 {
     const ParadigmCard &card = cards_.at(index_);
     ++skipped_;
-    FluencyStore().record(spec_.pack.id, spec_.part, card.key, card.fluencyKey,
-                          AttemptOutcome::Revealed, spec_.mode.id);
-    feedbackLabel_->setText(QStringLiteral("Answer: %1")
-        .arg(card.answers.join(QStringLiteral(" / "))));
+    if (spec_.mode.engine == QLatin1String("paradigm"))
+        FluencyStore().record(spec_.pack.id, spec_.part, card.key, card.fluencyKey,
+                              AttemptOutcome::Revealed, spec_.mode.id);
+    QString feedback = QStringLiteral("Answer: %1").arg(card.answers.join(QStringLiteral(" / ")));
+    if (spec_.mode.engine == QLatin1String("governed_phrase"))
+        feedback += QStringLiteral(" (%1 case)").arg(
+            featureLabel(spec_, QStringLiteral("case"), card.features.value(QStringLiteral("case"))));
+    feedbackLabel_->setText(feedback);
     answerEdit_->setEnabled(false);
     keyboard_->setEnabled(false);
     checkButton_->setEnabled(false);
@@ -449,13 +599,16 @@ void ParadigmExerciseDialog::finishSession()
         list->setColumnWidth(1, 140);
         list->header()->setStretchLastSection(true);
         QHash<QString, QTreeWidgetItem *> groups;
-        const QString primary = spec_.dimensions.value(0);
+        const bool phrases = spec_.mode.engine == QLatin1String("governed_phrase");
+        const QString primary = phrases ? QStringLiteral("preposition") : spec_.dimensions.value(0);
         for (const IncorrectCard &wrong : incorrect_) {
-            const QString primaryValue = wrong.card.features.value(primary);
+            const QString primaryValue = phrases ? wrong.card.key : wrong.card.features.value(primary);
             auto *group = groups.value(primaryValue, nullptr);
             if (!group) {
                 group = new QTreeWidgetItem(list);
-                group->setText(0, featureLabel(spec_, primary, primaryValue));
+                group->setText(0, phrases
+                    ? wrong.card.promptValues.value(QStringLiteral("preposition"))
+                    : featureLabel(spec_, primary, primaryValue));
                 QFont groupFont = group->font(0);
                 groupFont.setBold(true);
                 group->setFont(0, groupFont);
@@ -463,10 +616,18 @@ void ParadigmExerciseDialog::finishSession()
             }
             auto *item = new QTreeWidgetItem(group);
             QStringList details;
-            for (const QString &axis : spec_.dimensions.mid(1))
-                details.append(featureLabel(spec_, axis, wrong.card.features.value(axis)));
-            item->setText(0, QStringLiteral("%1 — %2").arg(wrong.card.lemma,
-                         details.join(QStringLiteral(" · "))));
+            if (phrases) {
+                details.append(wrong.card.promptValues.value(QStringLiteral("adjective")));
+                details.append(wrong.card.promptValues.value(QStringLiteral("noun")));
+                details.removeAll(QString());
+                item->setText(0, details.join(QStringLiteral(" + ")));
+            } else {
+                for (const QString &axis : spec_.dimensions.mid(1))
+                    if (wrong.card.features.contains(axis))
+                        details.append(featureLabel(spec_, axis, wrong.card.features.value(axis)));
+                item->setText(0, QStringLiteral("%1 — %2").arg(wrong.card.lemma,
+                             details.join(QStringLiteral(" · "))));
+            }
             item->setText(1, wrong.response);
             item->setText(2, wrong.card.answers.join(QStringLiteral(" / ")));
         }

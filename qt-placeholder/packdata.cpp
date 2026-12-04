@@ -388,9 +388,14 @@ bool validateWordEntries(const QJsonObject &entries, const QJsonObject &parts,
         if (!parts.contains(it.key()) || entry.isEmpty() ||
             !expectedKeys(entry, where, {}, {QStringLiteral("form_sets"),
                 QStringLiteral("form_sets_by"), QStringLiteral("fields"),
-                QStringLiteral("hints"), QStringLiteral("suggestions")}, error)) {
+                QStringLiteral("hints"), QStringLiteral("suggestions"),
+                QStringLiteral("display_form")}, error)) {
             if (error.isEmpty()) error = where + QStringLiteral(": unknown word type or empty entry");
             return false;
+        }
+        if (entry.contains(QStringLiteral("display_form")) &&
+            entry.value(QStringLiteral("display_form")).toString().isEmpty()) {
+            error = where + QStringLiteral(".display_form: expected form slot"); return false;
         }
         QStringList selected;
         if (entry.contains(QStringLiteral("form_sets")) &&
@@ -567,7 +572,7 @@ bool validatePack(const QJsonObject &root, const QString &directory,
         const QJsonObject definition = it.value().toObject();
         if (!expectedKeys(definition, where,
             {QStringLiteral("part_of_speech"), QStringLiteral("dimensions"),
-             QStringLiteral("groups")}, {}, error)) return false;
+             QStringLiteral("groups")}, {QStringLiteral("fluency_dimensions")}, error)) return false;
         if (!id.match(it.key()).hasMatch() ||
             !parts.contains(definition.value(QStringLiteral("part_of_speech")).toString())) {
             error = where + QStringLiteral(": invalid ID or word type"); return false;
@@ -579,6 +584,16 @@ bool validatePack(const QJsonObject &root, const QString &directory,
             if (!features.contains(axis)) {
                 error = where + QStringLiteral(".dimensions: unknown feature ") + axis; return false;
             }
+        if (definition.contains(QStringLiteral("fluency_dimensions"))) {
+            QStringList ratingAxes;
+            if (!stringArray(definition.value(QStringLiteral("fluency_dimensions")),
+                    where + QStringLiteral(".fluency_dimensions"), ratingAxes, error)) return false;
+            for (const QString &axis : ratingAxes)
+                if (!features.contains(axis)) {
+                    error = where + QStringLiteral(".fluency_dimensions: unknown feature ") + axis;
+                    return false;
+                }
+        }
         const QJsonArray groups = definition.value(QStringLiteral("groups")).toArray();
         if (groups.isEmpty()) { error = where + QStringLiteral(".groups: expected groups"); return false; }
         for (int groupIndex = 0; groupIndex < groups.size(); ++groupIndex) {
@@ -623,6 +638,15 @@ bool validatePack(const QJsonObject &root, const QString &directory,
         }
         if (!validateWordEntries(root.value(QStringLiteral("word_entry")).toObject(),
                                  parts, formSets, error)) return false;
+        const QJsonObject entries = root.value(QStringLiteral("word_entry")).toObject();
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            const QJsonObject entry = it.value().toObject();
+            if (entry.contains(QStringLiteral("display_form")) &&
+                !generatedSlots.contains(entry.value(QStringLiteral("display_form")).toString())) {
+                error = QStringLiteral("word_entry.%1.display_form: unknown form slot").arg(it.key());
+                return false;
+            }
+        }
     }
     QSet<QString> modeIds;
     for (int index = 0; index < modes.size(); ++index) {
@@ -632,7 +656,8 @@ bool validatePack(const QJsonObject &root, const QString &directory,
             {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("description"),
              QStringLiteral("action"), QStringLiteral("status"), QStringLiteral("engine"),
              QStringLiteral("vocabulary"), QStringLiteral("form_sets"),
-             QStringLiteral("prompt")}, {QStringLiteral("answer")}, error)) return false;
+             QStringLiteral("prompt")}, {QStringLiteral("answer"), QStringLiteral("context"),
+             QStringLiteral("phrase")}, error)) return false;
         PackMode mode;
         if (!nonemptyString(object, QStringLiteral("id"), where, mode.id, error) ||
             !nonemptyString(object, QStringLiteral("title"), where, mode.title, error) ||
@@ -683,10 +708,41 @@ bool validatePack(const QJsonObject &root, const QString &directory,
                 !field.value().isString() || field.value().toString().isEmpty() ||
                 !(features.contains(field.key()) || parts.contains(field.key()) ||
                   QStringList{QStringLiteral("lemma"), QStringLiteral("meaning"),
-                              QStringLiteral("sentence"), QStringLiteral("preposition")}.contains(field.key()))) {
+                              QStringLiteral("sentence"), QStringLiteral("preposition"),
+                              QStringLiteral("context")}.contains(field.key()))) {
                 error = where + QStringLiteral(".prompt.fields: unknown field ") + field.key();
                 return false;
             }
+        }
+        if (object.contains(QStringLiteral("context"))) {
+            const QJsonObject context = object.value(QStringLiteral("context")).toObject();
+            if (mode.engine != QLatin1String("paradigm") ||
+                context.value(QStringLiteral("type")).toString() != QLatin1String("noun_phrase") ||
+                !vocabulary.contains(QStringLiteral("noun")) ||
+                !context.value(QStringLiteral("noun_class_feature")).isString() ||
+                !QStringList{QStringLiteral("bare_noun"), QStringLiteral("article_and_noun")}
+                    .contains(context.value(QStringLiteral("noun_form_layout")).toString())) {
+                error = where + QStringLiteral(".context: invalid noun phrase context"); return false;
+            }
+        }
+        if (mode.engine == QLatin1String("governed_phrase") && mode.status == QLatin1String("ready")) {
+            const QJsonObject phrase = object.value(QStringLiteral("phrase")).toObject();
+            QStringList numbers;
+            if (phrase.isEmpty() || !stringArray(phrase.value(QStringLiteral("numbers")),
+                    where + QStringLiteral(".phrase.numbers"), numbers, error) ||
+                !vocabulary.contains(QStringLiteral("preposition")) ||
+                !vocabulary.contains(QStringLiteral("noun")) ||
+                !QStringList{QStringLiteral("intact"), QStringLiteral("drop_first_word")}
+                    .contains(phrase.value(QStringLiteral("noun_form_layout")).toString())) {
+                if (error.isEmpty()) error = where + QStringLiteral(".phrase: invalid phrase rules");
+                return false;
+            }
+            const QJsonObject numberLabels = features.value(QStringLiteral("number")).toObject();
+            for (const QString &number : numbers)
+                if (!numberLabels.contains(number)) {
+                    error = where + QStringLiteral(".phrase.numbers: unknown number ") + number;
+                    return false;
+                }
         }
         if (object.contains(QStringLiteral("answer"))) {
             if (!object.value(QStringLiteral("answer")).isObject() ||

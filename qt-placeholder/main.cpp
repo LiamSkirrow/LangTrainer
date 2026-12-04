@@ -25,6 +25,7 @@
 #include "customvocab.h"
 #include "packdata.h"
 #include "paradigmdrill.h"
+#include "packphrasedrill.h"
 #include "vocabstore.h"
 #include "wordentry.h"
 
@@ -32,6 +33,7 @@
 #include <QCheckBox>
 #include <QDebug>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -298,22 +300,6 @@ private:
     FluencyStore fluency_;
     QVector<LanguagePack> packs_;
 
-    static bool supportsLegacyMode(const QString &packId, const QString &modeId)
-    {
-        if (modeId == QLatin1String("noun_declension") ||
-            modeId == QLatin1String("prepositions"))
-            return packId == QLatin1String("ru-RU") || packId == QLatin1String("de-DE") ||
-                   packId == QLatin1String("pl-PL");
-        if (packId == QLatin1String("de-DE"))
-            return QStringList{QStringLiteral("pronoun_declension"),
-                               QStringLiteral("adjective_endings"),
-                               QStringLiteral("sentence_construction")}.contains(modeId);
-        if (packId == QLatin1String("pl-PL"))
-            return QStringList{QStringLiteral("adjective_declension"),
-                               QStringLiteral("preposition_phrases")}.contains(modeId);
-        return false;
-    }
-
     static bool isGenericVerbMode(const LanguagePack &pack, const PackMode &mode)
     {
         if (mode.engine != QLatin1String("paradigm")) return false;
@@ -339,8 +325,11 @@ private:
         grid->setColumnStretch(1, 1);
         for (int row = 0; row < pack.modes.size(); ++row) {
             const PackMode &mode = pack.modes.at(row);
-            const bool supported = isGenericVerbMode(pack, mode) ||
-                                   supportsLegacyMode(pack.id, mode.id);
+            const bool supported = mode.engine == QLatin1String("paradigm") ||
+                                   mode.engine == QLatin1String("governed_phrase") ||
+                                   (mode.engine == QLatin1String("sentence") &&
+                                    pack.id == QLatin1String("de-DE") &&
+                                    mode.id == QLatin1String("sentence_construction"));
             auto *button = addPracticeRow(grid, row, mode.title, mode.description,
                                           mode.action,
                                           mode.status == QLatin1String("ready") && supported);
@@ -354,25 +343,23 @@ private:
 
     void startPackMode(const QString &packId, const QString &modeId)
     {
-        const QString language = packId;
-        for (const LanguagePack &pack : packs_)
-            if (pack.id == packId)
-                for (const PackMode &mode : pack.modes)
-                    if (mode.id == modeId && isGenericVerbMode(pack, mode)) {
-                        startVerbPractice(language, modeId);
-                        return;
-                    }
-        if (modeId == QLatin1String("noun_declension")) startNounPractice(language);
-        else if (modeId == QLatin1String("prepositions")) {
-            if (packId == QLatin1String("de-DE")) startGermanPrepositionPractice();
-            else startPrepositionPractice(language);
-        } else if (packId == QLatin1String("de-DE")) {
-            if (modeId == QLatin1String("pronoun_declension")) startPronounPractice();
-            else if (modeId == QLatin1String("adjective_endings")) startAdjectivePractice();
-            else if (modeId == QLatin1String("sentence_construction")) startGermanSentencePractice();
-        } else if (packId == QLatin1String("pl-PL")) {
-            if (modeId == QLatin1String("adjective_declension")) startPolishAdjectivePractice();
-            else if (modeId == QLatin1String("preposition_phrases")) startPolishPrepositionPractice();
+        for (const LanguagePack &pack : packs_) {
+            if (pack.id != packId) continue;
+            for (const PackMode &mode : pack.modes) {
+                if (mode.id != modeId) continue;
+                if (mode.engine == QLatin1String("paradigm")) {
+                    if (isGenericVerbMode(pack, mode)) startVerbPractice(packId, modeId);
+                    else startParadigmPractice(packId, modeId);
+                    return;
+                }
+                if (mode.engine == QLatin1String("governed_phrase")) {
+                    startPhrasePractice(packId, modeId);
+                    return;
+                }
+            }
+        }
+        if (packId == QLatin1String("de-DE")) {
+            if (modeId == QLatin1String("sentence_construction")) startGermanSentencePractice();
         }
     }
 
@@ -647,6 +634,219 @@ private:
         exercise.exec();
     }
 
+    void startParadigmPractice(const QString &language, const QString &modeId)
+    {
+        ParadigmSpec spec;
+        QString error;
+        if (!loadParadigmSpec(language, modeId, spec, error)) {
+            QMessageBox::critical(this, "Vocabulary error", error);
+            return;
+        }
+        const QString partLabel = spec.pack.definition.value(QStringLiteral("parts_of_speech"))
+            .toObject().value(spec.part).toString(spec.part).toLower();
+        SelectionDialogConfig config;
+        config.title = QStringLiteral("Choose %1 %2s").arg(spec.pack.displayName, partLabel);
+        config.instruction = QStringLiteral("Choose %1s to practise. Highlight one to view its forms.").arg(partLabel);
+        config.searchPlaceholder = QStringLiteral("Search %1s or meanings...").arg(partLabel);
+        config.itemName = partLabel + QLatin1Char('s');
+        config.settingsKey = language + QLatin1Char('/') + modeId + QStringLiteral("/selectedWords");
+        config.continueLabel = QStringLiteral("Next: targets");
+        config.detailsLabel = QStringLiteral("View forms...");
+        config.showDetails = [&spec](const QString &key, QWidget *parent) {
+            showParadigmForms(spec, key, parent);
+        };
+        QVector<VocabEntry> sorted = spec.words;
+        std::sort(sorted.begin(), sorted.end(), [](const VocabEntry &a, const VocabEntry &b) {
+            return a.lemma.compare(b.lemma, Qt::CaseInsensitive) < 0;
+        });
+        for (const VocabEntry &word : sorted) {
+            const auto summary = summarizeParadigmWord(spec, word, fluency_);
+            config.options.append({word.key,
+                QStringLiteral("%1 — %2").arg(packWordDisplay(spec.pack, word), word.english),
+                summary.strongText(), summary.triedText()});
+        }
+        SelectionDialog selection(config, this);
+        if (selection.exec() != QDialog::Accepted) return;
+
+        QDialog targetDialog(this);
+        targetDialog.setWindowTitle(QStringLiteral("Choose %1 targets").arg(spec.pack.displayName));
+        targetDialog.resize(560, 520);
+        auto *outer = new QVBoxLayout(&targetDialog);
+        outer->addWidget(new QLabel(QStringLiteral("Choose the forms to include in this session.")));
+        auto *scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        auto *content = new QWidget;
+        auto *groups = new QVBoxLayout(content);
+        QHash<QString, QHash<QString, QCheckBox *>> choices;
+        for (const QString &axis : spec.dimensions) {
+            QStringList values;
+            for (const ParadigmSlot &slot : spec.formSlots) {
+                const QString value = slot.features.value(axis);
+                if (!value.isEmpty() && !values.contains(value)) values.append(value);
+            }
+            auto *group = new QGroupBox(axis.left(1).toUpper() + axis.mid(1).replace('_', ' '));
+            auto *grid = new QGridLayout(group);
+            for (int i = 0; i < values.size(); ++i) {
+                const QString &value = values.at(i);
+                auto *box = new QCheckBox(packFeatureLabel(language, axis, value));
+                box->setChecked(true);
+                grid->addWidget(box, i / 2, i % 2);
+                choices[axis].insert(value, box);
+            }
+            groups->addWidget(group);
+        }
+        groups->addStretch();
+        scroll->setWidget(content);
+        outer->addWidget(scroll);
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok);
+        connect(buttons, &QDialogButtonBox::accepted, &targetDialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &targetDialog, &QDialog::reject);
+        outer->addWidget(buttons);
+        if (targetDialog.exec() != QDialog::Accepted) return;
+        QHash<QString, QStringList> targets;
+        for (auto axis = choices.begin(); axis != choices.end(); ++axis)
+            for (auto option = axis.value().begin(); option != axis.value().end(); ++option)
+                if (option.value()->isChecked()) targets[axis.key()].append(option.key());
+        for (const QString &axis : spec.dimensions) {
+            if (!targets.value(axis).isEmpty()) continue;
+            QMessageBox::information(this, "No targets", "Choose at least one value in each target group.");
+            return;
+        }
+        QVector<ParadigmCard> deck = buildParadigmDeck(spec, selection.selectedValues(), targets);
+        if (deck.isEmpty()) {
+            QMessageBox::information(this, "No cards", "No cards match these choices.");
+            return;
+        }
+        if (spec.part == QLatin1String("adjective")) {
+            bool accepted = false;
+            const int limit = QInputDialog::getInt(this, "Session size", "Number of cards:",
+                qMin(30, deck.size()), 1, deck.size(), 1, &accepted);
+            if (!accepted) return;
+            deck.resize(qMin(limit, deck.size()));
+        }
+        ParadigmExerciseDialog exercise(spec, std::move(deck), this);
+        exercise.exec();
+    }
+
+    void startPhrasePractice(const QString &language, const QString &modeId)
+    {
+        PhraseSpec spec;
+        QString error;
+        if (!loadPhraseSpec(language, modeId, spec, error)) {
+            QMessageBox::critical(this, "Vocabulary error", error);
+            return;
+        }
+        QHash<QString, QStringList> selected;
+        QStringList order{QStringLiteral("noun"), QStringLiteral("preposition"),
+                          QStringLiteral("adjective")};
+        for (const QString &part : order) {
+            if (!spec.vocabulary.contains(part)) continue;
+            const QString label = spec.exercise.pack.definition
+                .value(QStringLiteral("parts_of_speech")).toObject().value(part).toString(part).toLower();
+            SelectionDialogConfig config;
+            config.title = QStringLiteral("Choose %1 %2s").arg(spec.exercise.pack.displayName, label);
+            config.instruction = QStringLiteral("Choose %1s for the phrase drill.").arg(label);
+            config.searchPlaceholder = QStringLiteral("Search %1s or meanings...").arg(label);
+            config.itemName = label + QLatin1Char('s');
+            config.settingsKey = language + QLatin1Char('/') + modeId + QLatin1Char('/') + part;
+            config.continueLabel = part == QLatin1String("adjective") ||
+                (!spec.vocabulary.contains(QStringLiteral("adjective")) &&
+                 part == QLatin1String("preposition"))
+                ? QStringLiteral("Next: options") : QStringLiteral("Next");
+            ParadigmSpec formsSpec;
+            bool hasForms = false;
+            for (const QJsonValue &value : spec.exercise.pack.definition.value(QStringLiteral("modes")).toArray()) {
+                const QJsonObject declaration = value.toObject();
+                if (declaration.value(QStringLiteral("engine")).toString() != QLatin1String("paradigm") ||
+                    declaration.value(QStringLiteral("vocabulary")).toArray().first().toString() != part)
+                    continue;
+                hasForms = loadParadigmSpec(language,
+                    declaration.value(QStringLiteral("id")).toString(), formsSpec, error);
+                break;
+            }
+            if (hasForms) {
+                config.detailsLabel = QStringLiteral("View forms...");
+                config.showDetails = [&formsSpec](const QString &key, QWidget *parent) {
+                    showParadigmForms(formsSpec, key, parent);
+                };
+            }
+            QVector<VocabEntry> words = spec.vocabulary.value(part);
+            std::sort(words.begin(), words.end(), [](const VocabEntry &a, const VocabEntry &b) {
+                return a.lemma.compare(b.lemma, Qt::CaseInsensitive) < 0;
+            });
+            for (const VocabEntry &word : words) {
+                const auto summary = hasForms ? summarizeParadigmWord(formsSpec, word, fluency_)
+                                              : FluencySummary{};
+                config.options.append({word.key,
+                    QStringLiteral("%1 — %2").arg(packWordDisplay(spec.exercise.pack, word), word.english),
+                    hasForms ? summary.strongText() : QString(),
+                    hasForms ? summary.triedText() : QString()});
+            }
+            SelectionDialog dialog(config, this);
+            if (dialog.exec() != QDialog::Accepted) return;
+            selected.insert(part, dialog.selectedValues());
+        }
+        QStringList numbers;
+        for (const QJsonValue &value : spec.rules.value(QStringLiteral("numbers")).toArray())
+            numbers.append(value.toString());
+        QStringList articles;
+        for (const QJsonValue &value : spec.rules.value(QStringLiteral("article_types")).toArray())
+            articles.append(value.toString());
+        if (numbers.size() > 1 || !articles.isEmpty()) {
+            QDialog options(this);
+            options.setWindowTitle(QStringLiteral("Phrase targets"));
+            auto *layout = new QVBoxLayout(&options);
+            QHash<QString, QCheckBox *> numberBoxes, articleBoxes;
+            if (numbers.size() > 1) {
+                auto *group = new QGroupBox(QStringLiteral("Number"));
+                auto *row = new QHBoxLayout(group);
+                for (const QString &number : numbers) {
+                    auto *box = new QCheckBox(packFeatureLabel(language, QStringLiteral("number"), number));
+                    box->setChecked(true);
+                    row->addWidget(box);
+                    numberBoxes.insert(number, box);
+                }
+                layout->addWidget(group);
+            }
+            if (!articles.isEmpty()) {
+                auto *group = new QGroupBox(QStringLiteral("Article"));
+                auto *row = new QHBoxLayout(group);
+                for (const QString &article : articles) {
+                    auto *box = new QCheckBox(packFeatureLabel(language,
+                        QStringLiteral("preposition_article_type"), article));
+                    box->setChecked(true);
+                    row->addWidget(box);
+                    articleBoxes.insert(article, box);
+                }
+                layout->addWidget(group);
+            }
+            auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok);
+            connect(buttons, &QDialogButtonBox::accepted, &options, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, &options, &QDialog::reject);
+            layout->addWidget(buttons);
+            if (options.exec() != QDialog::Accepted) return;
+            for (auto it = numberBoxes.begin(); it != numberBoxes.end(); ++it)
+                if (!it.value()->isChecked()) numbers.removeAll(it.key());
+            for (auto it = articleBoxes.begin(); it != articleBoxes.end(); ++it)
+                if (!it.value()->isChecked()) articles.removeAll(it.key());
+            if (numbers.isEmpty() || (!articleBoxes.isEmpty() && articles.isEmpty())) {
+                QMessageBox::information(this, "No targets", "Choose at least one value in each group.");
+                return;
+            }
+        }
+        bool accepted = false;
+        const int count = QInputDialog::getInt(this, "Session size", "Number of cards:",
+            30, 1, 100, 1, &accepted);
+        if (!accepted) return;
+        QVector<ParadigmCard> deck = buildPhraseDeck(spec, selected, numbers, articles, count);
+        if (deck.isEmpty()) {
+            QMessageBox::information(this, "No cards", "No phrase cards match these choices.");
+            return;
+        }
+        ParadigmExerciseDialog exercise(spec.exercise, std::move(deck), this);
+        exercise.exec();
+    }
+
     bool chooseNouns(const NounCatalog &catalog, const QString &modeKey,
                             const QString &continueLabel, QStringList &selected)
     {
@@ -860,6 +1060,94 @@ int main(int argc, char *argv[])
                              QStringList{QStringLiteral("dative")});
         QSettings().setValue(QStringLiteral("practiceMode"), QStringLiteral("langtrainer"));
         MainWindow modeSmoke;
+        for (const QPair<QString, QString> &target : {
+                 QPair<QString, QString>{QStringLiteral("ru-RU"), QStringLiteral("noun_declension")},
+                 {QStringLiteral("de-DE"), QStringLiteral("noun_declension")},
+                 {QStringLiteral("pl-PL"), QStringLiteral("noun_declension")},
+                 {QStringLiteral("de-DE"), QStringLiteral("pronoun_declension")},
+                 {QStringLiteral("de-DE"), QStringLiteral("adjective_endings")},
+                 {QStringLiteral("pl-PL"), QStringLiteral("adjective_declension")}}) {
+            ParadigmSpec drill;
+            QString drillError;
+            if (!loadParadigmSpec(target.first, target.second, drill, drillError)) {
+                qCritical().noquote() << drillError;
+                return 1;
+            }
+            const auto cards = buildParadigmDeck(drill, {drill.words.first().key},
+                                                 QHash<QString, QStringList>{});
+            if (cards.isEmpty() || cards.first().answers.isEmpty() ||
+                summarizeParadigmWord(drill, drill.words.first(), FluencyStore()).total != cards.size()) {
+                qCritical() << "Pack paradigm did not produce a complete word deck" << target;
+                return 1;
+            }
+            if (drill.part == QLatin1String("adjective") &&
+                !cards.first().promptValues.contains(QStringLiteral("context"))) {
+                qCritical() << "Adjective context is missing" << target;
+                return 1;
+            }
+        }
+        for (const QPair<QString, QString> &target : {
+                 QPair<QString, QString>{QStringLiteral("ru-RU"), QStringLiteral("prepositions")},
+                 {QStringLiteral("de-DE"), QStringLiteral("prepositions")},
+                 {QStringLiteral("pl-PL"), QStringLiteral("preposition_phrases")}}) {
+            PhraseSpec phrase;
+            QString phraseError;
+            if (!loadPhraseSpec(target.first, target.second, phrase, phraseError)) {
+                qCritical().noquote() << phraseError;
+                return 1;
+            }
+            QHash<QString, QStringList> selected;
+            for (auto it = phrase.vocabulary.begin(); it != phrase.vocabulary.end(); ++it)
+                selected.insert(it.key(), {it.value().first().key});
+            QStringList numbers, articles;
+            for (const QJsonValue &value : phrase.rules.value(QStringLiteral("numbers")).toArray())
+                numbers.append(value.toString());
+            for (const QJsonValue &value : phrase.rules.value(QStringLiteral("article_types")).toArray())
+                articles.append(value.toString());
+            const auto cards = buildPhraseDeck(phrase, selected, numbers, articles, 3);
+            if (cards.isEmpty() || cards.first().answers.first().isEmpty() ||
+                !cards.first().answers.first().contains(QLatin1Char(' '))) {
+                qCritical() << "Pack phrase mode produced no complete answer" << target;
+                return 1;
+            }
+        }
+        PhraseSpec germanPhrase;
+        QString phraseError;
+        if (!loadPhraseSpec(QStringLiteral("de-DE"), QStringLiteral("prepositions"),
+                            germanPhrase, phraseError)) {
+            qCritical().noquote() << phraseError;
+            return 1;
+        }
+        for (const QString &article : {QStringLiteral("definite"),
+                                       QStringLiteral("indefinite"), QStringLiteral("none")}) {
+            const auto cards = buildPhraseDeck(germanPhrase,
+                {{QStringLiteral("preposition"), {QStringLiteral("aus")}},
+                 {QStringLiteral("noun"), {germanPhrase.vocabulary.value(QStringLiteral("noun")).first().key}},
+                 {QStringLiteral("adjective"), {QStringLiteral("gut")}}},
+                {QStringLiteral("singular")}, {article}, 1);
+            if (cards.size() != 1 ||
+                cards.first().promptValues.value(QStringLiteral("article_pattern")).isEmpty() ||
+                cards.first().answers.first().split(QLatin1Char(' ')).size() !=
+                    (article == QLatin1String("none") ? 3 : 4)) {
+                qCritical() << "German phrase article pattern failed" << article;
+                return 1;
+            }
+        }
+        PhraseSpec russianPhrase;
+        if (!loadPhraseSpec(QStringLiteral("ru-RU"), QStringLiteral("prepositions"),
+                            russianPhrase, phraseError)) {
+            qCritical().noquote() << phraseError;
+            return 1;
+        }
+        const auto russianVariant = buildPhraseDeck(russianPhrase,
+            {{QStringLiteral("preposition"), {QStringLiteral("с-with")}},
+             {QStringLiteral("noun"), {QStringLiteral("стол")}}},
+            {QStringLiteral("singular")}, {}, 1);
+        if (russianVariant.size() != 1 ||
+            !russianVariant.first().answers.first().startsWith(QStringLiteral("со "))) {
+            qCritical() << "Russian preposition variant failed";
+            return 1;
+        }
         bool foundGermanExtension = false;
         for (const LanguagePack &pack : discoverLanguagePacks().packs)
             if (pack.id == QLatin1String("de-DE") &&

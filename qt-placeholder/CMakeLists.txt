@@ -25,6 +25,8 @@ add_executable(LangTrainer
     wordentry.h
     paradigmdrill.cpp
     paradigmdrill.h
+    packphrasedrill.cpp
+    packphrasedrill.h
     verbdata.cpp
     verbdata.h
     noundata.cpp

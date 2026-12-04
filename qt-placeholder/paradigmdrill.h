@@ -17,6 +17,7 @@ class QWidget;
 
 struct ParadigmSlot {
     QString id;
+    QString formSetId;
     QHash<QString, QString> features;
     QStringList values;
     QString fluencyKey;
@@ -27,11 +28,13 @@ struct ParadigmSpec {
     PackMode mode;
     QString part;
     QString formSetId;
+    QStringList formSetIds;
     QStringList dimensions;
     QVector<ParadigmSlot> formSlots;
     QVector<VocabEntry> words;
     QJsonObject prompt;
     QJsonObject answerPolicy;
+    QJsonObject modeData;
 };
 
 struct ParadigmCard {
@@ -42,6 +45,7 @@ struct ParadigmCard {
     QString fluencyKey;
     QStringList answers;
     QHash<QString, QString> features;
+    QHash<QString, QString> promptValues;
 };
 
 bool loadParadigmSpec(const QString &languageId, const QString &modeId,
@@ -49,8 +53,14 @@ bool loadParadigmSpec(const QString &languageId, const QString &modeId,
 QVector<ParadigmCard> buildParadigmDeck(const ParadigmSpec &spec,
                                       const QStringList &selectedWords,
                                       const QStringList &selectedPrimaryValues);
+QVector<ParadigmCard> buildParadigmDeck(const ParadigmSpec &spec,
+                                      const QStringList &selectedWords,
+                                      const QHash<QString, QStringList> &targets);
 FluencySummary summarizeParadigmWord(const ParadigmSpec &spec, const VocabEntry &word,
                                      const FluencyStore &fluency);
+QString packWordDisplay(const LanguagePack &pack, const VocabEntry &word);
+QString packArticle(const QJsonObject &morphology, const QJsonObject &rule,
+                    const QString &caseKey, const QString &referent);
 void showParadigmForms(const ParadigmSpec &spec, const QString &wordKey,
                        QWidget *parent = nullptr);
 

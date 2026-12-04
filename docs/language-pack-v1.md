@@ -5,8 +5,10 @@ packs live under `language-packs/<language-id>/pack.yaml`. They describe the
 four currently visible languages and modes, including planned modes. The Qt
 application loads these packs at runtime for its language selector and
 practice-mode rows. Vocabulary is read from each pack's `vocabulary.sqlite`.
-Verb conjugation runs through a generic paradigm dialog; the remaining exercise
-dialogs still use language-specific adapters.
+Verb, noun, pronoun, and adjective drills use the pack-driven paradigm engine.
+Preposition drills use the pack-driven governed-phrase engine. German sentence
+construction still uses its existing generator until the grammar interpreter
+is implemented.
 
 ## Pack layout
 
@@ -156,15 +158,45 @@ disabled. `engine` names a generic drill shape: `paradigm`,
 `governed_phrase`, `sentence`, or `audio`. `vocabulary` and `form_sets` refer
 to definitions in the same pack. A prompt has a title and a mapping from
 field IDs to display labels. Field IDs may be feature IDs, word-type IDs, or
-`lemma`, `meaning`, `sentence`, and `preposition`. A mode can override any part
+`lemma`, `meaning`, `sentence`, `preposition`, and `context`. A mode can override any part
 of the pack's `answer` policy.
 
-The verb paradigm engine currently supports a ready mode with exactly one
-`vocabulary: [verb]` entry and one matching `form_sets: [verb]` entry. It
-generates cards from that form set's slots, uses the mode's prompt labels and
-the pack's keyboard and answer policy, and records form fluency under the
-dimension values. Other modes in a newly supplied language pack are listed
-but disabled until their generic exercise engines are implemented.
+The paradigm engine uses the first `vocabulary` entry as the answer word type.
+It reads all matching `form_sets` and generates a card for each applicable
+word and slot. Additional vocabulary types can provide context. A form set
+may specify `fluency_dimensions` to order its rating key differently from its
+slot dimensions or include empty dimensions. This preserves ratings when a
+word type has multiple form families, such as German pronouns. The optional
+`word_entry.<part>.form_sets_by` selector chooses which family applies to a
+particular word. `word_entry.<part>.display_form` may name a form slot to show
+in selection lists and prompts; German nouns use their nominative article and
+noun so the base article remains visible.
+
+An adjective mode may add a `context` mapping to display a declined noun
+phrase with a blank in place of the adjective. The supported context type is
+`noun_phrase`; it selects a compatible noun from the pack. `noun_class_feature`
+names the noun feature, `noun_class_axis` or `referent_axis` names the target
+axis, and `noun_form_layout` is `bare_noun` or `article_and_noun`. The latter
+can use `article_pattern_axis` and `article_rules` to assemble the surrounding
+article from `morphology`. `noun_class_map` can map a noun's class by number;
+`plural_class` names the plural referent where needed.
+The shipped German and Polish packs are examples.
+
+A ready `governed_phrase` mode needs a `phrase` mapping. It specifies `numbers`
+and `noun_form_layout` (`intact` or `drop_first_word`), then combines a
+preposition's `case` and `spelling` features with the selected noun form.
+Adjective phrases use `adjective_class_feature`; an optional
+`adjective_class_map` references a morphology lookup. Article phrases use
+`article_types`, `article_pattern_map`, and `article_rules`. Each article rule
+uses `operation: lookup`, `stem_suffix`, or `omit`, with the corresponding
+morphology table names. A `stem_suffix` rule can set `stem_selection: random`
+to vary among listed stems; the default uses the first stem.
+`preposition_variants_lookup` and `variant_trigger_lookup` select spelling
+variants based on the following word. `surface_variants` can give accepted
+alternative spellings. `skip` and `allowed_nouns` constrain combinations.
+All of these values are in the pack; the engine contains the general phrase
+assembly operations. See the Russian, German, and Polish pack definitions for
+complete examples.
 
 ## Sentence extension placeholder
 
@@ -189,13 +221,12 @@ designed. The existing German sentence drill continues to use its current
 curated cards and generator; this file does not change its exercises. Pack
 overrides must include the referenced extension file.
 
-`morphology` currently holds nested string lookup tables for the shipped
-adapters: German adjective endings and determiners, Polish adjective noun-class
-mapping, Russian preposition surface variants, and Spanish regular-present
-suggestions in Add word. These are data values, not executable grammar rules.
-The validator permits nested mappings, strings, and nonempty string lists.
-The generic drill and sentence engines will define their own rule semantics in
-later stages.
+`morphology` holds nested string lookup tables used by phrase assembly and Add
+word suggestions: German adjective endings and determiners, Polish adjective
+noun-class mapping, Russian preposition surface variants, and Spanish regular
+present suggestions. These are data values, not executable grammar rules. The
+validator permits nested mappings, strings, and nonempty string lists. Sentence
+grammar rules remain for the later interpreter stage.
 
 ## Validation
 

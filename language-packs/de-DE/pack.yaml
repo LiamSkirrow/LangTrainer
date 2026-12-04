@@ -77,11 +77,13 @@ form_sets:
   personal_pronoun:
     part_of_speech: pronoun
     dimensions: [case]
+    fluency_dimensions: [case, pronoun_use, referent]
     groups:
       - case: [nominative, accusative, dative, genitive]
   possessive_pronoun:
     part_of_speech: pronoun
     dimensions: [pronoun_use, referent, case]
+    fluency_dimensions: [case, pronoun_use, referent]
     groups:
       - pronoun_use: [before, alone]
         referent: [m, f, n, pl]
@@ -98,6 +100,7 @@ word_entry:
     form_sets: [verb]
   noun:
     form_sets: [noun]
+    display_form: noun.singular.nominative
     hints: Include the definite article and capitalize the noun in every answer.
     fields:
       gender:
@@ -330,6 +333,25 @@ modes:
         article_pattern: Article pattern
         case: Case
         referent: Noun type
+        context: Noun phrase
+    context:
+      type: noun_phrase
+      referent_axis: referent
+      article_pattern_axis: article_pattern
+      noun_class_feature: gender
+      plural_class: pl
+      noun_form_layout: article_and_noun
+      article_rules:
+        definite:
+          operation: lookup
+          table: definite_articles
+        mixed:
+          operation: stem_suffix
+          stems: mixed_determiner_stems
+          endings: mixed_determiner_endings
+          stem_selection: random
+        none:
+          operation: omit
     answer:
       case_sensitive: true
   - id: prepositions
@@ -348,6 +370,29 @@ modes:
         adjective: Adjective
         number: Number
         article_pattern: Article pattern
+    phrase:
+      numbers: [singular, plural]
+      article_types: [definite, indefinite, none]
+      noun_form_layout: drop_first_word
+      adjective_class_feature: gender
+      plural_class: pl
+      article_pattern_map:
+        definite: definite
+        indefinite: mixed
+        none: none
+      article_rules:
+        definite:
+          operation: lookup
+          table: definite_articles
+        indefinite:
+          operation: stem_suffix
+          stems: mixed_determiner_stems
+          endings: mixed_determiner_endings
+        none:
+          operation: omit
+      skip:
+        - article_type: indefinite
+          number: plural
     answer:
       case_sensitive: true
   - id: sentence_construction

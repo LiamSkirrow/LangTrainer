@@ -218,7 +218,8 @@ def validate(path: Path) -> tuple[str, int, int]:
     for set_id, definition in form_sets.items():
         identifier(set_id, f"{root}.form_sets")
         where = f"{root}.form_sets.{set_id}"
-        definition = mapping(definition, where, {"part_of_speech", "dimensions", "groups"})
+        definition = mapping(definition, where, {"part_of_speech", "dimensions", "groups"},
+                             {"fluency_dimensions"})
         part = identifier(definition["part_of_speech"], f"{where}.part_of_speech")
         if part not in parts:
             fail(f"{where}.part_of_speech", "unknown word type")
@@ -228,6 +229,10 @@ def validate(path: Path) -> tuple[str, int, int]:
         for axis in dimensions:
             if axis not in features:
                 fail(f"{where}.dimensions", f"unknown feature {axis!r}")
+        if "fluency_dimensions" in definition:
+            for axis in ids(definition["fluency_dimensions"], f"{where}.fluency_dimensions"):
+                if axis not in features:
+                    fail(f"{where}.fluency_dimensions", f"unknown feature {axis!r}")
         groups = definition["groups"]
         if not isinstance(groups, list) or not groups:
             fail(f"{where}.groups", "expected at least one group")
@@ -256,7 +261,10 @@ def validate(path: Path) -> tuple[str, int, int]:
             if part not in parts:
                 fail(where, "unknown word type")
             entry = mapping(raw_entry, where, set(),
-                            {"form_sets", "form_sets_by", "fields", "hints", "suggestions"})
+                            {"form_sets", "form_sets_by", "fields", "hints", "suggestions",
+                             "display_form"})
+            if "display_form" in entry and entry["display_form"] not in slots:
+                fail(f"{where}.display_form", "unknown form slot")
             selected = []
             if "form_sets" in entry:
                 selected.extend(ids(entry["form_sets"], f"{where}.form_sets"))
@@ -324,7 +332,7 @@ def validate(path: Path) -> tuple[str, int, int]:
         mode = mapping(raw_mode, where, {
             "id", "title", "description", "action", "status", "engine",
             "vocabulary", "form_sets", "prompt",
-        }, {"answer"})
+        }, {"answer", "context", "phrase"})
         mode_id = identifier(mode["id"], f"{where}.id")
         if mode_id in mode_ids:
             fail(f"{where}.id", f"duplicate mode ID {mode_id!r}")
@@ -363,9 +371,25 @@ def validate(path: Path) -> tuple[str, int, int]:
             identifier(field_id, f"{where}.prompt.fields")
             string(label, f"{where}.prompt.fields.{field_id}")
             if field_id not in features and field_id not in parts and field_id not in {
-                "lemma", "meaning", "sentence", "preposition",
+                "lemma", "meaning", "sentence", "preposition", "context",
             }:
                 fail(f"{where}.prompt.fields.{field_id}", "unknown prompt field")
+        if "context" in mode:
+            context = mode["context"]
+            if not isinstance(context, dict) or context.get("type") != "noun_phrase" or \
+                    engine != "paradigm" or "noun" not in mode["vocabulary"] or \
+                    context.get("noun_form_layout") not in {"bare_noun", "article_and_noun"} or \
+                    not isinstance(context.get("noun_class_feature"), str):
+                fail(f"{where}.context", "invalid noun phrase context")
+        if engine == "governed_phrase" and status == "ready":
+            phrase = mode.get("phrase")
+            if not isinstance(phrase, dict) or \
+                    phrase.get("noun_form_layout") not in {"intact", "drop_first_word"} or \
+                    "preposition" not in mode["vocabulary"] or "noun" not in mode["vocabulary"]:
+                fail(f"{where}.phrase", "invalid phrase rules")
+            for number in ids(phrase.get("numbers"), f"{where}.phrase.numbers"):
+                if number not in features.get("number", {}):
+                    fail(f"{where}.phrase.numbers", f"unknown number {number!r}")
         if "answer" in mode:
             answer_policy(mode["answer"], f"{where}.answer", partial=True)
 
